@@ -87,7 +87,7 @@ Cut length:
 - Lanes by system component: e.g. Khách (User App) · Partner App · Triage Agent · Rule / Detection Engine · Admin Portal (Ops) (+ an outside system only if it acts). Each solution adds an algorithm block: input → rule / threshold → output. No team names on lanes. Ops has its own lane, so the reader sees what Ops does by hand. Clicking a step opens its component detail (model, data, team, rule, phase).
 - Each arrowhead lands on the middle of the box face facing its source (left face for left-to-right, top face for a step down). One arrow per link, no shared trunks, no crossings, at most 2 bends. Branch labels sit on the arrow right after the split. A decision is a diamond with its branches leaving it.
 - More than about 7 steps, more than one decision, or any crossing: split by the job (output) VH needs, e.g. "biết hư hỏng có từ trước không" / "biết ai làm hỏng" / "xe được sửa". Highlight the jobs, then one small flow per job.
-- Before sending, follow every arrow on a full-size screenshot. Full rules: /home/agent/.orca/bots/po-mentor/skills/flow-diagram/SKILL.md.
+- Before sending, follow every arrow on a full-size screenshot. For additional rules, see the flow-diagram skill if installed.
 
 ## 4. Per-use-case view
 
