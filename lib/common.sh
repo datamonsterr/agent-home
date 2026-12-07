@@ -137,9 +137,16 @@ keep_config_symlink() {
 
 keep_config_directory_symlink() {
   [ "$FORCE" != 1 ] || return 1
-  local dir
+  local dir boundary=/ home=${HOME%/} config=${XDG_CONFIG_HOME%/}
+  # Trust the selected home path and check an external config root itself.
+  case "$1" in
+    "$home"/*) boundary=$home ;;
+    "$config"/*)
+      while [[ "$config" == */. ]]; do config=${config%/.}; done
+      boundary=$(dirname -- "$config") ;;
+  esac
   dir=$(dirname -- "$1")
-  while [ "$dir" != / ] && [ "$dir" != . ]; do
+  while [ "$dir" != "$boundary" ] && [ "$dir" != / ] && [ "$dir" != . ]; do
     if [ -L "$dir" ]; then
       warn "keeping config directory symlink at $dir; update it through your dotfiles or rerun with --force"
       return 0

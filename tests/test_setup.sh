@@ -305,6 +305,27 @@ config_directory_links() {
   [ -f "$config/opencode/opencode.json" ] || fail 'setup ignored the explicit XDG config location'
 }
 
+config_root_aliases() {
+  local alias="$fixture/alias" linked_root
+  mkdir -p "$fixture/roots/home" "$fixture/roots/xdg" "$fixture/linked-root"
+  ln -s "$fixture/roots" "$alias"
+  ln -s "$fixture/linked-root" "$alias/linked-xdg"
+
+  env -i HOME="$alias/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
+    XDG_CONFIG_HOME="$alias/xdg" "$ROOT/setup.sh" --only configs >"$fixture/setup.log" 2>&1 \
+    || fail 'setup failed with a system alias above HOME and the XDG config root'
+  [ -f "$fixture/roots/home/.claude/settings.json" ] || fail 'setup refused a regular config under the selected HOME'
+  [ -f "$fixture/roots/xdg/opencode/opencode.json" ] || fail 'setup refused a regular explicit XDG config root'
+
+  for linked_root in "$alias/linked-xdg" "$alias/linked-xdg/."; do
+    env -i HOME="$alias/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
+      XDG_CONFIG_HOME="$linked_root" "$ROOT/setup.sh" --only configs >"$fixture/setup.log" 2>&1 \
+      || fail 'setup could not handle an explicit symlinked XDG config root'
+    [ -z "$(ls -A "$fixture/linked-root")" ] || fail 'setup wrote through an explicit linked XDG config root'
+  done
+  [ "$(readlink "$alias/linked-xdg")" = "$fixture/linked-root" ] || fail 'setup replaced the explicit XDG config root link'
+}
+
 backup_preview() {
   local tool
   for tool in bash date dirname jq cat rm; do ln -s "$(type -P "$tool")" "$fixture/bin/$tool"; done
@@ -345,13 +366,13 @@ component_lists() {
 
 if [ "$#" -eq 0 ]; then
   set -- tokenimum tokenimum_install tokenimum_symlink skip symlink colab colab_without_orca dry_run_probes tokimi_copilot \
-    installer_environment config_directory_links backup_preview backup_preview_no_envsubst only_csv skip_csv
+    installer_environment config_directory_links config_root_aliases backup_preview backup_preview_no_envsubst only_csv skip_csv
 fi
 for test_case in "$@"; do
   reset_fixture
   case "$test_case" in
     tokenimum|tokenimum_install|tokenimum_symlink|skip|symlink|colab|colab_without_orca|dry_run_probes|tokimi_copilot) "$test_case" ;;
-    installer_environment|config_directory_links) "$test_case" ;;
+    installer_environment|config_directory_links|config_root_aliases) "$test_case" ;;
     backup_preview|backup_preview_no_envsubst) backup_preview ;;
     only_csv|skip_csv) component_lists ;;
     *) fail "unknown fixture: $test_case" ;;
