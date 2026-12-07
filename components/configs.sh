@@ -27,14 +27,14 @@ main() {
 # block (<!-- so:begin -->, <!-- tokimi-begin -->); keep those blocks as they are.
 merge_markdown() {
   local src=$1 dest=$2 tmp
-  if keep_config_symlink "$dest"; then return 0; fi
+  if keep_config_directory_symlink "$dest" || keep_config_symlink "$dest"; then return 0; fi
+  if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] write %s (keeping tool-managed blocks)\n' "$dest"; return 0; fi
   tmp=$(mktemp)
   cat "$src" >"$tmp"
   if [ -f "$dest" ]; then
     awk 'f || /<!-- (so:begin|tokimi-begin) -->/ {f=1; print}' "$dest" | { read -r first && { echo; echo "$first"; cat; }; } >>"$tmp" || true
   fi
   if [ -f "$dest" ] && cmp -s "$tmp" "$dest"; then rm -f "$tmp"; ok "unchanged $dest"; return 0; fi
-  if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] write %s (keeping tool-managed blocks)\n' "$dest"; rm -f "$tmp"; return 0; fi
   mkdir -p "$(dirname "$dest")"
   backup "$dest"
   install -m 0644 "$tmp" "$dest"; rm -f "$tmp"

@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Base tools every other component needs (git, curl, jq, envsubst, node, pnpm, bun, cargo, gh).
 install_node() (
-  if have mise; then run mise use -g node@24.23.0; return; fi
+  if have mise; then run_install mise use -g node@24.23.0; return; fi
   local platform digest tmp=/tmp/agent-home-mise-dryrun
   case "$(uname -m):$(linux_libc)" in
     x86_64:gnu) platform=linux-x64; digest=afd33f0ecd6682a1760541af388d3b3edb005b7b225193af87221cba0bc45128 ;;
@@ -16,7 +16,7 @@ install_node() (
   if [ "$DRY_RUN" != 1 ]; then tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT; fi
   download_verified "https://github.com/jdx/mise/releases/download/v2026.12.4/mise-v2026.12.4-$platform" "$tmp/mise" "$digest" || die 'cannot download or verify mise'
   run install -Dm755 "$tmp/mise" "$AH_BIN_DIR/mise"
-  run "$AH_BIN_DIR/mise" use -g node@24.23.0
+  run_install "$AH_BIN_DIR/mise" use -g node@24.23.0
 )
 
 install_cargo() (
@@ -31,7 +31,7 @@ install_cargo() (
   if [ "$DRY_RUN" != 1 ]; then tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT; fi
   download_verified "https://static.rust-lang.org/rustup/archive/1.29.0/$target/rustup-init" "$tmp/rustup-init" "$digest" || die 'cannot download or verify rustup'
   run chmod 0700 "$tmp/rustup-init"
-  run "$tmp/rustup-init" -y --no-modify-path
+  run_install "$tmp/rustup-init" -y --no-modify-path
 )
 
 main() {

@@ -18,7 +18,8 @@ main() {
     die "cannot download or verify Orca $ver"
   fi
   run chmod +x "$tmp/orca.AppImage"
-  run bash -c 'cd -- "$1" && ./orca.AppImage --appimage-extract >/dev/null' _ "$tmp"
+  # shellcheck disable=SC2016
+  run_install bash -c 'cd -- "$1" && ./orca.AppImage --appimage-extract >/dev/null' _ "$tmp"
   [ -d "$dir" ] && backup "$dir"
   run mkdir -p "$(dirname "$dir")"
   run mv "$tmp/squashfs-root" "$dir"

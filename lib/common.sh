@@ -46,16 +46,34 @@ run() {
   "$@"
 }
 
-# run_sh 'shell string': same as run, for pipelines (curl | sh).
+# Forward runtime paths and explicit config locations to installers and builds.
+install_env() {
+  local name
+  local -a vars=()
+  for name in HOME PATH TMPDIR TERM LANG LC_ALL AH_ROOT AH_BIN_DIR AH_SRC_DIR \
+    XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME XDG_RUNTIME_DIR \
+    CARGO_HOME RUSTUP_HOME MISE_CONFIG_DIR MISE_DATA_DIR MISE_CACHE_DIR \
+    NPM_CONFIG_USERCONFIG npm_config_userconfig SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE NODE_EXTRA_CA_CERTS; do
+    if [[ -v $name ]]; then vars+=("$name=${!name}"); fi
+  done
+  env -i "${vars[@]}" "$@"
+}
+
+run_install() {
+  if [ "$DRY_RUN" = 1 ]; then run "$@"; else install_env "$@"; fi
+}
+
+# run_sh 'shell string': run a manifest installer pipeline in the install environment.
 run_sh() {
   if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] %s\n' "$(redact "$1")"; return 0; fi
-  bash -o pipefail -c "$1"
+  install_env bash -o pipefail -c "$1"
 }
 
 download_verified() {
   local url=$1 dest=$2 digest=$3 checksum=${4:-sha256sum}
-  run curl --proto '=https' --proto-redir '=https' -fsSL -o "$dest" "$url" &&
-    run bash -o pipefail -c 'printf "%s  %s\n" "$1" "$2" | "$3" --check --status' _ "$digest" "$dest" "$checksum"
+  # shellcheck disable=SC2016
+  run_install curl --proto '=https' --proto-redir '=https' -fsSL -o "$dest" "$url" &&
+    run_install bash -o pipefail -c 'printf "%s  %s\n" "$1" "$2" | "$3" --check --status' _ "$digest" "$dest" "$checksum"
 }
 
 # backup PATH: move an existing file/link aside with a timestamped suffix.
@@ -94,13 +112,17 @@ render() (
 # Same content -> no-op. Different content -> backup, then write.
 place_file() {
   local src=$1 dest=$2 mode=${3:-0644} tmp
+  if [ "$DRY_RUN" = 1 ]; then
+    if [ -e "$dest" ] || [ -L "$dest" ]; then
+      printf '  [dry-run] update %s with backup if different\n' "$dest"
+    else
+      printf '  [dry-run] write %s\n' "$dest"
+    fi
+    return 0
+  fi
   tmp=$(mktemp)
   case "$src" in *.tmpl) render "$src" >"$tmp" ;; *) cat "$src" >"$tmp" ;; esac
   if [ -f "$dest" ] && cmp -s "$tmp" "$dest"; then rm -f "$tmp"; ok "unchanged $dest"; return 0; fi
-  if [ "$DRY_RUN" = 1 ]; then
-    printf '  [dry-run] write %s (%s)\n' "$dest" "$([ -e "$dest" ] && echo "replace, with backup" || echo new)"
-    rm -f "$tmp"; return 0
-  fi
   mkdir -p "$(dirname "$dest")"
   backup "$dest"
   install -m "$mode" "$tmp" "$dest"
@@ -113,8 +135,23 @@ keep_config_symlink() {
   warn "keeping config symlink at $1; update it through your dotfiles or rerun with --force"
 }
 
+keep_config_directory_symlink() {
+  [ "$FORCE" != 1 ] || return 1
+  local dir
+  dir=$(dirname -- "$1")
+  while [ "$dir" != / ] && [ "$dir" != . ]; do
+    if [ -L "$dir" ]; then
+      warn "keeping config directory symlink at $dir; update it through your dotfiles or rerun with --force"
+      return 0
+    fi
+    dir=$(dirname -- "$dir")
+  done
+  return 1
+}
+
 place_config_file() {
-  keep_config_symlink "$2" || place_file "$@"
+  if keep_config_directory_symlink "$2" || keep_config_symlink "$2"; then return 0; fi
+  place_file "$@"
 }
 
 # place_once SRC DEST [MODE]: for files the tools themselves keep editing
@@ -122,14 +159,18 @@ place_config_file() {
 # DEST.agent-home next to it for a manual merge, unless --force.
 place_once() {
   local src=$1 dest=$2 mode=${3:-0644}
+  if keep_config_directory_symlink "$dest"; then return 0; fi
   if { [ ! -e "$dest" ] && [ ! -L "$dest" ]; } || [ "$FORCE" = 1 ]; then
     place_file "$src" "$dest" "$mode"; return
   fi
   if keep_config_symlink "$dest.agent-home"; then return 0; fi
+  if [ "$DRY_RUN" = 1 ]; then
+    printf '  [dry-run] keep %s, write %s.agent-home for manual merge if different\n' "$dest" "$dest"
+    return 0
+  fi
   local tmp; tmp=$(mktemp)
   case "$src" in *.tmpl) render "$src" >"$tmp" ;; *) cat "$src" >"$tmp" ;; esac
   if cmp -s "$tmp" "$dest"; then rm -f "$tmp"; ok "unchanged $dest"; return 0; fi
-  if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] keep %s, write %s.agent-home for manual merge\n' "$dest" "$dest"; rm -f "$tmp"; return 0; fi
   place_file "$tmp" "$dest.agent-home" "$mode"; rm -f "$tmp"
   warn "$dest exists and differs; wrote $dest.agent-home (merge by hand or rerun with --force)"
 }
@@ -140,6 +181,8 @@ place_once() {
 # unset/empty, and preserves them when CLOUDFLARE_ACCOUNT_ID is set.
 place_otherskill_config() {
   local src=$1 dest=$2 mode=${3:-0600} raw tmp rc=0
+  if keep_config_directory_symlink "$dest"; then return 0; fi
+  if [ "$DRY_RUN" = 1 ]; then place_once "$src" "$dest" "$mode"; return; fi
   have jq || die "jq not found"
   raw=$(mktemp)
   tmp=$(mktemp)
@@ -161,7 +204,8 @@ place_otherskill_config() {
 # added by other installers (Orca, tokenimum, OtherSkill) survive.
 merge_json() {
   local src=$1 dest=$2 preserve=${3:-} tmp new
-  if keep_config_symlink "$dest"; then return 0; fi
+  if keep_config_directory_symlink "$dest" || keep_config_symlink "$dest"; then return 0; fi
+  if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] merge into %s\n' "$dest"; return 0; fi
   have jq || die "jq not found"
   tmp=$(mktemp); new=$(mktemp)
   case "$src" in *.tmpl) render "$src" >"$tmp" ;; *) cat "$src" >"$tmp" ;; esac
@@ -177,7 +221,6 @@ merge_json() {
   fi
   rm -f "$tmp"
   if [ -f "$dest" ] && jq -e --slurpfile a "$new" '. == $a[0]' "$dest" >/dev/null 2>&1; then rm -f "$new"; ok "unchanged $dest"; return 0; fi
-  if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] merge into %s\n' "$dest"; rm -f "$new"; return 0; fi
   mkdir -p "$(dirname "$dest")"
   [ -f "$dest" ] && run cp -p --backup=numbered --no-target-directory -- "$dest" "$dest.agent-home-bak.$AH_STAMP"
   install -m 0600 "$new" "$dest"; rm -f "$new"
@@ -217,7 +260,7 @@ at_pinned_version() {
   local name=$1 pin cmd out
   pin=$(tool_field "$name" version); cmd=$(tool_field "$name" check)
   [ -n "$cmd" ] && [ -n "$pin" ] || return 1
-  out=$(bash -c "$cmd" 2>/dev/null | head -1) || return 1
+  out=$(install_env bash -c "$cmd" 2>/dev/null | head -1) || return 1
   case "$out" in *"$pin"*) ok "$name $pin already installed"; return 0 ;; esac
   return 1
 }
@@ -240,7 +283,7 @@ linux_libc() {
 install_tool() {
   local name=$1 pin check cmd
   pin=$(tool_field "$name" version); check=$(tool_field "$name" check)
-  if [ "$DRY_RUN" != 1 ] && [ -z "$pin" ] && bash -c "$check" >/dev/null 2>&1; then ok "$name present"; return 0; fi
+  if [ "$DRY_RUN" != 1 ] && [ -z "$pin" ] && install_env bash -c "$check" >/dev/null 2>&1; then ok "$name present"; return 0; fi
   at_pinned_version "$name" && return 0
   cmd=$(tool_field "$name" install)
   if is_arch && [ -n "$(tool_field "$name" arch)" ]; then cmd=$(tool_field "$name" arch); fi
@@ -261,6 +304,7 @@ install_tool() {
 
 # systemd_user_enable UNIT: daemon-reload + enable --now, skipped when no user bus (containers).
 systemd_user_enable() {
+  if keep_config_directory_symlink "$XDG_CONFIG_HOME/systemd/user/$1"; then return 0; fi
   if [ "$DRY_RUN" != 1 ] && ! systemctl --user show-environment >/dev/null 2>&1; then
     warn "no systemd user session; enable $1 later with: systemctl --user enable --now $1"; return 0
   fi
@@ -305,6 +349,7 @@ install_component_tools() {
 # write_secret_env FILE VAR...: write VAR=value lines (0600) for vars that are set.
 write_secret_env() {
   local f=$1 v body=''; shift
+  if keep_config_directory_symlink "$f" || keep_config_symlink "$f"; then return 0; fi
   for v in "$@"; do [ -n "${!v:-}" ] && body+="$v=${!v}"$'\n'; done
   if [ -z "$body" ]; then warn "none of $* set; skipping $f"; return 0; fi
   if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] write %s (0600) with %s\n' "$f" "$*"; return 0; fi

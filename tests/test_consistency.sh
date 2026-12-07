@@ -400,8 +400,9 @@ tool_field() {
     install|arch) echo 'sudo true' ;;
   esac
 }
-sudo() { test "$1" = true; }
-export -f sudo
+mkdir -p "$HOME/.local/bin"
+printf '%s\n' '#!/bin/bash' '[ "$1" = true ]' >"$HOME/.local/bin/sudo"
+chmod +x "$HOME/.local/bin/sudo"
 if (ALLOW_SYSTEM_PACKAGES=0; install_tool curl-fixture); then
   echo 'allowed system package installation by default' >&2
   exit 1

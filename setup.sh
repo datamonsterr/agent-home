@@ -31,15 +31,15 @@ Managed config files may be merged, backed up, or written to a .agent-home sidec
 EOF
 }
 
-validate_skip() {
-  local item remaining=$1, known
+validate_components() {
+  local option=$1 item remaining=$2, known
   printf -v known ',%s' "${DEFAULT_COMPONENTS[@]}" "${OPTIONAL_COMPONENTS[@]}"
   while [[ "$remaining" == *,* ]]; do
     item=${remaining%%,*}
     remaining=${remaining#*,}
     case "$known," in
       *",$item,"*) ;;
-      *) printf 'error: unknown component in --skip: %q; see --list\n' "$item" >&2; return 2 ;;
+      *) printf 'error: invalid component in %s: %q; see --list\n' "$option" "$item" >&2; return 2 ;;
     esac
   done
 }
@@ -50,10 +50,10 @@ while [ $# -gt 0 ]; do
     --dry-run) DRY_RUN=1 ;;
     --force) FORCE=1 ;;
     --allow-system-packages) ALLOW_SYSTEM_PACKAGES=1 ;;
-    --only) ONLY=${2:?--only needs a value}; shift ;;
-    --only=*) ONLY=${1#*=} ;;
-    --skip) SKIP=${2:?--skip needs a value}; validate_skip "$SKIP"; shift ;;
-    --skip=*) SKIP=${1#*=}; validate_skip "$SKIP" ;;
+    --only) ONLY=${2:?--only needs a value}; validate_components --only "$ONLY"; shift ;;
+    --only=*) ONLY=${1#*=}; validate_components --only "$ONLY" ;;
+    --skip) SKIP=${2:?--skip needs a value}; validate_components --skip "$SKIP"; shift ;;
+    --skip=*) SKIP=${1#*=}; validate_components --skip "$SKIP" ;;
     --list) printf '%s\n' "${DEFAULT_COMPONENTS[@]}" "${OPTIONAL_COMPONENTS[@]/%/ (optional)}"; exit 0 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -71,11 +71,9 @@ in_list() { case ",$2," in *",$1,"*) return 0 ;; esac; return 1; }
 
 selected=()
 if [ -n "$ONLY" ]; then
-  IFS=, read -ra want <<<"$ONLY"
   for c in "${DEFAULT_COMPONENTS[@]}" "${OPTIONAL_COMPONENTS[@]}"; do
     in_list "$c" "$ONLY" && selected+=("$c")
   done
-  for c in "${want[@]}"; do [ -f "$AH_ROOT/components/$c.sh" ] || die "unknown component: $c"; done
 else
   selected=("${DEFAULT_COMPONENTS[@]}")
 fi

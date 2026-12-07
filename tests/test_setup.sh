@@ -228,13 +228,132 @@ EOF
   [ "$(wc -l < "$fixture/home/copilot-install.log")" = 2 ] || fail 'Tokimi reran the first-install mode'
 }
 
+installer_environment() {
+  local tool
+  mkdir -p "$fixture/home/dev/so/.git"
+  cat >"$fixture/bin/git" <<'EOF'
+#!/bin/bash
+case "$3" in
+  config) printf 'https://github.com/datamonsterr/so.git\n' ;;
+  status|fetch|checkout) ;;
+  *) exit 1 ;;
+esac
+EOF
+  cat >"$fixture/bin/npm" <<'EOF'
+#!/bin/bash
+set -eu
+tool=${0##*/}
+case "$tool" in
+  npm) test "$NPM_CONFIG_USERCONFIG" = "$HOME/custom-npmrc" ;;
+  pnpm) tool+=-$3 ;;
+  cargo) test "$CARGO_HOME" = "$HOME/custom-cargo" ;;
+esac
+test "$XDG_CONFIG_HOME" = "$HOME/custom-config"
+test "$TMPDIR" = "${HOME%/*}/tmp"
+printf '%s\n' "$tool" >>"$HOME/tools.log"
+for name in AWS_SECRET_ACCESS_KEY GITHUB_TOKEN ANTHROPIC_API_KEY OPENAI_API_KEY ARBITRARY_MARKER_SECRET; do
+  if [[ -v $name ]]; then printf '%s:%s\n' "$tool" "$name" >>"$HOME/inherited.log"; fi
+done
+if [ "$tool" = cargo ]; then
+  mkdir -p "$HOME/dev/so/target/release"
+  printf '#!/bin/bash\nexit 0\n' >"$HOME/dev/so/target/release/so"
+fi
+EOF
+  ln -s npm "$fixture/bin/pnpm"
+  ln -s npm "$fixture/bin/cargo"
+  printf '#!/bin/bash\nprintf "1.5.25\\n"\n' >"$fixture/bin/agy"
+  printf '#!/bin/bash\nexit 1\n' >"$fixture/bin/systemctl"
+  for tool in claude codex opencode; do printf '#!/bin/bash\nexit 1\n' >"$fixture/bin/$tool"; done
+  chmod +x "$fixture/bin/"*
+
+  env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
+    XDG_CONFIG_HOME="$fixture/home/custom-config" CARGO_HOME="$fixture/home/custom-cargo" \
+    NPM_CONFIG_USERCONFIG="$fixture/home/custom-npmrc" \
+    AWS_SECRET_ACCESS_KEY=fixture-ambient-value GITHUB_TOKEN=fixture-ambient-value \
+    ANTHROPIC_API_KEY=fixture-ambient-value OPENAI_API_KEY=fixture-ambient-value \
+    ARBITRARY_MARKER_SECRET=fixture-ambient-value "$ROOT/setup.sh" --only agents,so \
+    >"$fixture/setup.log" 2>&1 || fail 'npm or SO build fixture did not complete'
+  for tool in npm pnpm-install pnpm-build cargo; do
+    grep -Fxq "$tool" "$fixture/home/tools.log" || fail "missing installer/build call: $tool"
+  done
+  [ ! -e "$fixture/home/inherited.log" ] || fail 'npm and SO build inherited ambient credentials'
+  if grep -Fq 'fixture-ambient-value' "$fixture/setup.log"; then fail 'setup logged a credential value'; fi
+}
+
+config_directory_links() {
+  local config="$fixture/xdg" opencode="$fixture/linked-opencode" hooks="$fixture/linked-hooks"
+  mkdir -p "$config" "$opencode" "$hooks" "$fixture/home/.claude"
+  ln -s "$opencode" "$config/opencode"
+  ln -s "$hooks" "$fixture/home/.claude/hooks"
+  printf '{"custom":true}\n' >"$opencode/opencode.json"
+  cp "$opencode/opencode.json" "$fixture/opencode.before"
+
+  env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
+    XDG_CONFIG_HOME="$config" "$ROOT/setup.sh" --only configs >"$fixture/setup.log" 2>&1 \
+    || fail 'setup could not handle linked configuration directories'
+  [ "$(readlink "$config/opencode")" = "$opencode" ] || fail 'setup replaced the OpenCode config directory link'
+  cmp -s "$opencode/opencode.json" "$fixture/opencode.before" || fail 'setup merged through the OpenCode config directory link'
+  [ "$(ls -A "$opencode")" = opencode.json ] || fail 'setup wrote generated children through the OpenCode config directory link'
+  [ "$(readlink "$fixture/home/.claude/hooks")" = "$hooks" ] && [ -z "$(ls -A "$hooks")" ] \
+    || fail 'setup wrote through the Claude hooks directory link'
+  grep -Fq 'keeping config directory symlink' "$fixture/setup.log" || fail 'setup did not explain directory protection'
+
+  unlink "$config/opencode"
+  env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
+    XDG_CONFIG_HOME="$config" "$ROOT/setup.sh" --only configs >"$fixture/setup.log" 2>&1 \
+    || fail 'setup rejected an explicit unlinked XDG config location'
+  [ -f "$config/opencode/opencode.json" ] || fail 'setup ignored the explicit XDG config location'
+}
+
+backup_preview() {
+  local tool
+  for tool in bash date dirname jq cat rm; do ln -s "$(type -P "$tool")" "$fixture/bin/$tool"; done
+  if [ "$test_case" = backup_preview ]; then ln -s "$(type -P envsubst)" "$fixture/bin/envsubst"; fi
+  local mktemp_path
+  mktemp_path=$(type -P mktemp)
+  cat >"$fixture/bin/mktemp" <<EOF
+#!/bin/bash
+printf 'allocation\\n' >>"\${HOME%/*}/allocations.log"
+exec "$mktemp_path" "\$@"
+EOF
+  chmod +x "$fixture/bin/mktemp"
+  local status=0
+  env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin" \
+    RESTIC_LOCAL_REPO="$fixture/restic" BACKUP_INCLUDE_AGENT_STATE=1 \
+    "$ROOT/setup.sh" --dry-run --only backup >"$fixture/setup.log" 2>&1 || status=$?
+
+  [ ! -e "$fixture/allocations.log" ] || fail 'backup preview allocated temporary files'
+  [ "$status" -eq 0 ] || fail 'backup preview requires a render dependency'
+  [ -z "$(ls -A "$fixture/home")$(ls -A "$fixture/tmp")" ] || fail 'backup preview changed HOME or TMPDIR'
+  grep -Fq 'agent-backup.service' "$fixture/setup.log" || fail 'backup preview omitted its service plan'
+}
+
+component_lists() {
+  local csv
+  for csv in 'configs,' ',configs' 'configs,,backup'; do
+    if [ "$test_case" = only_csv ]; then
+      if setup "--only=$csv"; then fail "setup accepted an empty --only element: $csv"; fi
+    else
+      if setup --only configs --skip "$csv"; then fail "setup accepted an empty --skip element: $csv"; fi
+    fi
+    [ -z "$(ls -A "$fixture/home")$(ls -A "$fixture/tmp")" ] || fail 'setup made writes before rejecting the list'
+  done
+  setup --only=configs,backup --skip=backup || fail 'setup rejected valid component lists'
+  [ -f "$fixture/home/.claude/settings.json" ] || fail 'setup skipped a selected component'
+  [ ! -e "$fixture/home/.local/bin/agent-backup" ] || fail 'setup ran an excluded optional component'
+}
+
 if [ "$#" -eq 0 ]; then
-  set -- tokenimum tokenimum_install tokenimum_symlink skip symlink colab colab_without_orca dry_run_probes tokimi_copilot
+  set -- tokenimum tokenimum_install tokenimum_symlink skip symlink colab colab_without_orca dry_run_probes tokimi_copilot \
+    installer_environment config_directory_links backup_preview backup_preview_no_envsubst only_csv skip_csv
 fi
 for test_case in "$@"; do
   reset_fixture
   case "$test_case" in
     tokenimum|tokenimum_install|tokenimum_symlink|skip|symlink|colab|colab_without_orca|dry_run_probes|tokimi_copilot) "$test_case" ;;
+    installer_environment|config_directory_links) "$test_case" ;;
+    backup_preview|backup_preview_no_envsubst) backup_preview ;;
+    only_csv|skip_csv) component_lists ;;
     *) fail "unknown fixture: $test_case" ;;
   esac
   printf 'PASS: %s\n' "$test_case"

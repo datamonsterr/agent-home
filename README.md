@@ -15,7 +15,7 @@ cd agent-home
 ./setup.sh --dry-run --skip tokimi
 ```
 
-Run setup as your regular user. It writes to your home directory and uses upstream packages and installers. The preview lists candidate installs without running tool version checks. Review it and the [tool manifest](manifest/tools.json) first. For a smaller install, use `--only` and include any prerequisites you need. You can preinstall a tool yourself before running setup.
+Run setup as your regular user. It writes to your home directory and uses upstream packages and installers. The preview lists candidate installs without running tool version checks or creating temporary files. Review it and the [tool manifest](manifest/tools.json) first. For a smaller install, use `--only` and include any prerequisites you need. You can preinstall a tool yourself before running setup.
 
 ```sh
 ./setup.sh --only prereqs,agents
@@ -24,9 +24,11 @@ Run setup as your regular user. It writes to your home directory and uses upstre
 
 Add `--allow-system-packages` if setup needs to use sudo for distro packages. Otherwise install those packages yourself. Add `~/.local/bin` to your shell's PATH if needed.
 
+Setup passes installers and builds a limited environment with runtime paths and tool configuration locations. Those processes still have the filesystem access of your user account.
+
 Use a clean source directory for components built from Git. Setup stops if an existing checkout has local changes or a different origin. Set `AH_SRC_DIR` in your environment to choose a directory other than `~/dev`.
 
-Setup merges some settings and backs up managed files it replaces. It preserves config symlinks by default. For tool-managed files such as `~/.codex/config.toml`, review the `.agent-home` copy before merging it or using `--force`. Review your harness's own permissions and hooks before using it in an unfamiliar workspace. Existing permission settings can carry over.
+Setup merges some settings and backs up managed files it replaces. By default it preserves config symlinks and skips writes through linked config directories. For tool-managed files such as `~/.codex/config.toml`, review the `.agent-home` copy before merging it or using `--force`. Review your harness's own permissions and hooks before using it in an unfamiliar workspace. Existing permission settings can carry over.
 
 ## Sign-in and optional components
 

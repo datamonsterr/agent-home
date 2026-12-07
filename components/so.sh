@@ -8,9 +8,9 @@ main() {
      && [ "$AH_BIN_DIR/so" -nt "$dir/.git/HEAD" ]; then
     ok "so at $rev already built"
   else
-    run pnpm -C "$dir/web" install --frozen-lockfile
-    run pnpm -C "$dir/web" build
-    run cargo build --release --locked --manifest-path "$dir/Cargo.toml" -p so
+    run_install pnpm -C "$dir/web" install --frozen-lockfile
+    run_install pnpm -C "$dir/web" build
+    run_install cargo build --release --locked --manifest-path "$dir/Cargo.toml" -p so
     run install -Dm755 "$dir/target/release/so" "$AH_BIN_DIR/so"
   fi
   # Secrets the router reads (key_file paths in config.toml).
@@ -20,12 +20,12 @@ main() {
   place_once "$AH_ROOT/config/so/config.toml.tmpl" "$XDG_CONFIG_HOME/so/config.toml"
   local f
   for f in "$AH_ROOT"/config/so/agents/*/AGENT.md; do
-    place_file "$f" "$XDG_CONFIG_HOME/so/agents/$(basename "$(dirname "$f")")/AGENT.md"
+    place_config_file "$f" "$XDG_CONFIG_HOME/so/agents/$(basename "$(dirname "$f")")/AGENT.md"
   done
   for f in "$AH_ROOT"/config/so/accounts/*.toml; do
     place_once "$f" "$XDG_CONFIG_HOME/so/accounts/$(basename "$f")"
   done
-  place_file "$AH_ROOT/systemd/so.service.tmpl" "$XDG_CONFIG_HOME/systemd/user/so.service"
+  place_config_file "$AH_ROOT/systemd/so.service.tmpl" "$XDG_CONFIG_HOME/systemd/user/so.service"
   run "$AH_BIN_DIR/so" install --yes
   systemd_user_enable so.service
   warn "sign in SO accounts: so account login <name> (see so account list)"

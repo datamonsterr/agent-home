@@ -9,10 +9,10 @@ main() {
       warn "bot $bot does not exist yet: create it in Orca as \"$(jq -r .name "$src/bot.json")\" (agent $(jq -r .agent "$src/bot.json")), folder name $bot, then rerun --only orca-bots"
       continue
     fi
-    place_file "$src/SOUL.md" "$dest/SOUL.md"
+    place_config_file "$src/SOUL.md" "$dest/SOUL.md"
     if [ -d "$src/skills" ]; then
       while IFS= read -r f; do
-        place_file "$f" "$dest/skills/${f#"$src/skills/"}"
+        place_config_file "$f" "$dest/skills/${f#"$src/skills/"}"
       done < <(find "$src/skills" -type f)
     fi
     [ -f "$src/otherskill.config.json.tmpl" ] && place_otherskill_config "$src/otherskill.config.json.tmpl" "$dest/otherskill.config.json" 0600
@@ -34,7 +34,9 @@ main() {
           mapfile -t srv_args < <(jq -r '.args[]? // empty' <<<"$srv")
           run orca bot tools add "$cmd" "${srv_args[@]}" --name "$name" --bot "$bot_name"
         fi
-      done < <(render "$src/bot-tools.json" | jq -c '.servers[]')
+      done < <(
+        if [ "$DRY_RUN" = 1 ]; then cat "$src/bot-tools.json"; else render "$src/bot-tools.json"; fi | jq -c '.servers[]'
+      )
     fi
   done
   log "automations: recreate from config/orca/automations.json (see docs/orca.md)"
