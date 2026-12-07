@@ -23,10 +23,6 @@ main() {
   merge_markdown "$c/agy/GEMINI.md" "$HOME/.gemini/GEMINI.md"
 }
 
-place_config_file() {
-  keep_config_symlink "$2" || place_file "$@"
-}
-
 # merge_markdown SRC DEST: own the part of DEST above the first tool-managed
 # block (<!-- so:begin -->, <!-- tokimi-begin -->); keep those blocks as they are.
 merge_markdown() {

@@ -59,6 +59,19 @@ EOF
     || fail 'tokenimum service was not configured alongside the newly installed CLI'
 }
 
+tokenimum_symlink() {
+  local config="$fixture/home/.config/tokenimum/config.toml" target="$fixture/settings.toml"
+  mkdir -p "$(dirname "$config")"
+  printf 'custom = true\n' >"$target"
+  cp "$target" "$fixture/settings-before.toml"
+  ln -s "$target" "$config"
+
+  tokenimum
+  [ "$(readlink "$config")" = "$target" ] || fail 'setup replaced the Tokenimum config symlink'
+  cmp -s "$target" "$fixture/settings-before.toml" || fail 'setup changed the Tokenimum config target'
+  grep -Fq 'keeping config symlink' "$fixture/setup.log" || fail 'setup did not explain the preserved Tokenimum link'
+}
+
 skip() {
   if setup --only configs --skip tokenimum,configz; then
     fail 'setup accepted an unknown component mixed into --skip'
@@ -138,6 +151,24 @@ EOF
     || fail 'explicit Colab rerun reinstalled an existing plugin'
 }
 
+colab_without_orca() {
+  local tool
+  for tool in bash date dirname jq uname; do
+    ln -s "$(type -P "$tool")" "$fixture/bin/$tool"
+  done
+
+  env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin" \
+    "$ROOT/setup.sh" --dry-run --only orca,orca-colab >"$fixture/setup.log" 2>&1 \
+    || fail 'combined Orca and Colab preview requires Orca to be installed'
+  grep -Fq 'plugin install vzxxbacq.colab' "$fixture/setup.log" || fail 'combined preview omitted Colab'
+  [ -z "$(ls -A "$fixture/home")" ] || fail 'combined preview wrote into HOME'
+  if env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin" \
+    "$ROOT/setup.sh" --only orca-colab >"$fixture/setup.log" 2>&1; then
+    fail 'a real Colab install accepted a missing Orca CLI'
+  fi
+  grep -Fq 'install Orca' "$fixture/setup.log" || fail 'missing Orca error was not actionable'
+}
+
 dry_run_probes() {
   local tool
   for tool in opencode orca-ide node ldd; do
@@ -197,11 +228,13 @@ EOF
   [ "$(wc -l < "$fixture/home/copilot-install.log")" = 2 ] || fail 'Tokimi reran the first-install mode'
 }
 
-if [ "$#" -eq 0 ]; then set -- tokenimum tokenimum_install skip symlink colab dry_run_probes tokimi_copilot; fi
+if [ "$#" -eq 0 ]; then
+  set -- tokenimum tokenimum_install tokenimum_symlink skip symlink colab colab_without_orca dry_run_probes tokimi_copilot
+fi
 for test_case in "$@"; do
   reset_fixture
   case "$test_case" in
-    tokenimum|tokenimum_install|skip|symlink|colab|dry_run_probes|tokimi_copilot) "$test_case" ;;
+    tokenimum|tokenimum_install|tokenimum_symlink|skip|symlink|colab|colab_without_orca|dry_run_probes|tokimi_copilot) "$test_case" ;;
     *) fail "unknown fixture: $test_case" ;;
   esac
   printf 'PASS: %s\n' "$test_case"

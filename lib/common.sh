@@ -113,6 +113,10 @@ keep_config_symlink() {
   warn "keeping config symlink at $1; update it through your dotfiles or rerun with --force"
 }
 
+place_config_file() {
+  keep_config_symlink "$2" || place_file "$@"
+}
+
 # place_once SRC DEST [MODE]: for files the tools themselves keep editing
 # (codex config.toml, ...). Absent -> write. Present and different -> write
 # DEST.agent-home next to it for a manual merge, unless --force.

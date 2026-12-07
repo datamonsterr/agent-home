@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 # Optional Orca Colab extension.
 main() {
-  have orca || die 'install Orca before running --only orca-colab'
   if [ "$DRY_RUN" != 1 ]; then
+    have orca || die 'install Orca before running --only orca-colab'
     local plugins
     plugins=$(orca plugin list) || die 'could not list plugins using the Orca CLI on PATH'
     if grep -Fq 'vzxxbacq.colab' <<<"$plugins"; then
