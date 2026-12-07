@@ -13,7 +13,7 @@ set -euo pipefail
 
 if [ -z "${BACKUP_PATHS_FILE:-}" ] && [ "${BACKUP_INCLUDE_AGENT_STATE:-0}" != 1 ]; then
   echo "No backup paths selected; set BACKUP_PATHS_FILE or opt in to agent state" >&2
-  exit 0
+  exit 1
 fi
 
 : "${RESTIC_PASSWORD_FILE:?RESTIC_PASSWORD_FILE must be set}"
@@ -28,14 +28,28 @@ if [ -n "${BACKUP_PATHS_FILE:-}" ]; then
   while IFS= read -r p || [ -n "$p" ]; do
     case "$p" in
       ''|\#*) ;;
-      /*) paths+=("$p") ;;
+      /*)
+        [ -e "$p" ] || [ -L "$p" ] || { echo "Selected backup path does not exist: $p" >&2; exit 1; }
+        paths+=("$p") ;;
       *) echo 'Backup paths must be absolute' >&2; exit 1 ;;
     esac
   done < "$BACKUP_PATHS_FILE"
+  [ "${#paths[@]}" -gt 0 ] || { echo "Backup paths file has no paths" >&2; exit 1; }
 fi
+
+backup_paths() {
+  local rc=0
+  restic -r "$RESTIC_LOCAL_REPO" backup --one-file-system --tag agent-home "$@" || rc=$?
+  case "$rc" in
+    0) ;;
+    3) echo "warning: some files could not be read (snapshot still saved)" >&2 ;;
+    *) exit "$rc" ;;
+  esac
+}
 
 config_home=${XDG_CONFIG_HOME:-$HOME/.config}
 data_home=${XDG_DATA_HOME:-$HOME/.local/share}
+agent_paths=()
 if [ "${BACKUP_INCLUDE_AGENT_STATE:-0}" = 1 ]; then
   # Include the agent state directories only after explicit opt-in.
   for p in \
@@ -52,44 +66,41 @@ if [ "${BACKUP_INCLUDE_AGENT_STATE:-0}" = 1 ]; then
     "$data_home/tokenimum" \
     "$HOME/.orca" \
     "$HOME/.agents"; do
-    [ -e "$p" ] && paths+=("$p")
+    [ -e "$p" ] && agent_paths+=("$p")
   done
 
   # Include multi-account harness homes if present (~/.codex-*, ~/.agy-*).
   shopt -s nullglob
   for p in "$HOME"/.codex-* "$HOME"/.agy-*; do
-    [ -e "$p" ] && paths+=("$p")
+    [ -e "$p" ] && agent_paths+=("$p")
   done
   shopt -u nullglob
 fi
 
-if [ "${#paths[@]}" -eq 0 ]; then
-  echo "No agent-state directories found to back up" >&2
-  exit 0
+if [ "${#paths[@]}" -gt 0 ]; then
+  backup_paths "${paths[@]}"
 fi
 
-rc=0
-restic -r "$RESTIC_LOCAL_REPO" backup --one-file-system --tag agent-home --exclude-caches \
-  --exclude "$HOME/.claude/remote" \
-  --exclude "$HOME/.gemini/**/tmp" \
-  --exclude "$config_home/so/runs" \
-  --exclude "$config_home/so/cache" \
-  --exclude "$config_home/so/logs" \
-  --exclude "$HOME/.orca/bots/*/qa" \
-  --exclude "**/node_modules" \
-  --exclude "**/target" \
-  --exclude "**/.venv" \
-  --exclude "**/Cache" \
-  --exclude "**/Code Cache" \
-  --exclude "**/GPUCache" \
-  --exclude "**/*.log" \
-  "${paths[@]}" || rc=$?
-
-case "$rc" in
-  0) ;;
-  3) echo "warning: some files could not be read (snapshot still saved)" >&2 ;;
-  *) exit "$rc" ;;
-esac
+if [ "${#agent_paths[@]}" -gt 0 ]; then
+  backup_paths --exclude-caches \
+    --exclude "$HOME/.claude/remote" \
+    --exclude "$HOME/.gemini/**/tmp" \
+    --exclude "$config_home/so/runs" \
+    --exclude "$config_home/so/cache" \
+    --exclude "$config_home/so/logs" \
+    --exclude "$HOME/.orca/bots/*/qa" \
+    --exclude "**/node_modules" \
+    --exclude "**/target" \
+    --exclude "**/.venv" \
+    --exclude "**/Cache" \
+    --exclude "**/Code Cache" \
+    --exclude "**/GPUCache" \
+    --exclude "**/*.log" \
+    "${agent_paths[@]}"
+elif [ "${#paths[@]}" -eq 0 ]; then
+  echo "No agent-state directories found to back up" >&2
+  exit 1
+fi
 
 restic -r "$RESTIC_LOCAL_REPO" forget --tag agent-home \
   --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune

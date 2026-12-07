@@ -3,7 +3,7 @@
 # Claude Code reads the plugin from this checkout (directory marketplace).
 main() {
   local dir=$AH_SRC_DIR/tokimi
-  git_checkout https://github.com/datamonsterr/tokimi.git "$dir" "$(tool_field tokimi version)"
+  GH_TOKEN="${GH_TOKEN:-}" git_checkout https://github.com/datamonsterr/tokimi.git "$dir" "$(tool_field tokimi version)"
   write_secret_env "$XDG_CONFIG_HOME/tokimi/cloudflare.env" CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN
   run node "$dir/bin/install.js" --update --plugin-source "$dir"
   if have claude; then

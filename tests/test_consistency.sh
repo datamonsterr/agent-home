@@ -337,11 +337,22 @@ grep -qx first "$work"/config.agent-home-bak.*
 grep -qx second "$work"/config.agent-home-bak.*
 export OPENROUTER_API_KEY=fixture-value
 printf '%s\n' 'CONTEXT7_API_KEY=fixture-context' > "$work/setup.env"
+printf '\r\n  \r\n%s\r\n' 'TYPESAFE_API_KEY=fixture-typesafe' >> "$work/setup.env"
 printf '%s\n' '${CONTEXT7_API_KEY}' > "$work/template"
 load_env "$work/setup.env"
 bash -c 'test -z "${OPENROUTER_API_KEY+x}${CONTEXT7_API_KEY+x}"'
 test "$(render "$work/template")" = fixture-context
+test "$TYPESAFE_API_KEY" = fixture-typesafe
 run_sh 'test -z "${OPENROUTER_API_KEY+x}"'
+(
+  # shellcheck source=components/tokimi.sh
+  . "$AH_ROOT/components/tokimi.sh"
+  GH_TOKEN=fixture-github
+  git_checkout() { bash -uc 'test "$GH_TOKEN" = fixture-github'; }
+  node() { bash -c 'test -z "${GH_TOKEN+x}"'; }
+  have() { [ "$1" != claude ] && command -v "$1" >/dev/null 2>&1; }
+  main
+)
 if run_sh 'false | true'; then
   echo 'installer pipeline ignored a failing command' >&2
   exit 1
@@ -370,11 +381,18 @@ printf '%s\n' '#!/bin/bash' 'printf "%s\n" "$@" >> "$HOME/restic.log"' > "$HOME/
 chmod +x "$HOME/.local/bin/restic"
 export PATH="$HOME/.local/bin:$PATH"
 export RESTIC_PASSWORD_FILE="$work/password" RESTIC_LOCAL_REPO="$work/restic"
-bash "$AH_ROOT/bin/agent-backup"
+if bash "$AH_ROOT/bin/agent-backup"; then
+  echo 'reported success without a backup scope' >&2
+  exit 1
+fi
 test ! -e "$HOME/restic.log"
 printf '%s\n' "$work/template" > "$work/backup-paths"
 BACKUP_PATHS_FILE="$work/backup-paths" bash "$AH_ROOT/bin/agent-backup"
 grep -Fxq "$work/template" "$HOME/restic.log"
+if grep -Fxq '**/*.log' "$HOME/restic.log"; then
+  echo 'applied agent-state exclusions to explicitly selected paths' >&2
+  exit 1
+fi
 if grep -Fxq "$HOME/.codex" "$HOME/restic.log"; then
   echo 'included authenticated state in selected-path backup' >&2
   exit 1

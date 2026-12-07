@@ -5,10 +5,10 @@ main() {
   local ver arch dir=$HOME/.local/opt/orca asset digest
   ver=$(tool_field orca-ide version)
   arch=$(uname -m)
-  case "$arch" in
-    x86_64) asset=orca-linux.AppImage; digest=634e9a9cac6c56165cb70eaac14523b1382d1b30d2942818a18a5e0ca0e7a915 ;;
-    aarch64) asset=orca-linux-arm64.AppImage; digest=1493806aa8627d20b69f4265de39b794efebbf26aff059f5e7d66cb919a0b91f ;;
-    *) die "unsupported Orca architecture: $arch" ;;
+  case "$ver:$arch" in
+    1.4.292:x86_64) asset=orca-linux.AppImage; digest=634e9a9cac6c56165cb70eaac14523b1382d1b30d2942818a18a5e0ca0e7a915 ;;
+    1.4.292:aarch64) asset=orca-linux-arm64.AppImage; digest=1493806aa8627d20b69f4265de39b794efebbf26aff059f5e7d66cb919a0b91f ;;
+    *) die "no verified Orca $ver download for $arch" ;;
   esac
   log "install Orca $ver"
   local tmp

@@ -13,7 +13,7 @@
 : "${AH_SRC_DIR:=$HOME/dev}"
 
 # Ensure tools installed by earlier components are immediately discoverable.
-for _p in "$AH_BIN_DIR" "$HOME/.cargo/bin" "$HOME/.bun/bin" "$HOME/.local/share/mise/shims" "$XDG_DATA_HOME/otherskill/bin"; do
+for _p in "$HOME/.local/bin" "$AH_BIN_DIR" "$HOME/.cargo/bin" "$HOME/.bun/bin" "$HOME/.local/share/mise/shims" "$XDG_DATA_HOME/otherskill/bin"; do
   case ":$PATH:" in *":$_p:"*) ;; *) PATH="$_p:$PATH" ;; esac
 done
 unset _p
@@ -239,7 +239,8 @@ load_env() {
   export -n "${secrets[@]}"
   [ -f "$f" ] || return 0
   while IFS= read -r line || [ -n "$line" ]; do
-    case "$line" in ''|'#'*) continue ;; esac
+    line=${line%$'\r'}
+    [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]] && continue
     [[ "$line" == *=* ]] || die 'expected KEY=VALUE in .env'
     k=${line%%=*}
     case " $AH_SECRET_VARS TTS_SERVER_REPO TTS_SERVER_REF RESTIC_PASSWORD_FILE RESTIC_LOCAL_REPO RESTIC_OFFSITE_REPO BACKUP_MOUNTPOINT BACKUP_PATHS_FILE BACKUP_INCLUDE_AGENT_STATE " in
