@@ -448,6 +448,8 @@ fi
 rm -rf "$safe_root"
 [ "$fail" -eq "$b" ] && pass "checkouts, installer environment, backups and secret modes behave safely"
 
+bash tests/test_setup.sh || err 'setup acceptance fixtures failed'
+
 if [ "$fail" -gt 0 ]; then
   echo "FAILED with $fail error(s)" >&2
   exit 1

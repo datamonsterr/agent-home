@@ -26,7 +26,7 @@ Add `--allow-system-packages` if setup needs to use sudo for distro packages. Ot
 
 Use a clean source directory for components built from Git. Setup stops if an existing checkout has local changes or a different origin. Set `AH_SRC_DIR` in your environment to choose a directory other than `~/dev`.
 
-Setup merges some settings and backs up managed files it replaces. For tool-managed files such as `~/.codex/config.toml`, review the `.agent-home` copy before merging it or using `--force`. Review your harness's own permissions and hooks before using it in an unfamiliar workspace. Existing permission settings can carry over.
+Setup merges some settings and backs up managed files it replaces. It preserves config symlinks by default. For tool-managed files such as `~/.codex/config.toml`, review the `.agent-home` copy before merging it or using `--force`. Review your harness's own permissions and hooks before using it in an unfamiliar workspace. Existing permission settings can carry over.
 
 ## Sign-in and optional components
 
@@ -34,6 +34,7 @@ Setup merges some settings and backs up managed files it replaces. For tool-mana
 
 - Sign in with `claude`, `codex login`, `agy`, or `opencode auth login` for the CLIs you use. Use `so account list` and `so account login <name>` for SO accounts.
 - Start `orca-ide` and sign in. Create bot folders in Orca before running `./setup.sh --only orca-bots`. See the [Orca guide](docs/orca.md) for bots, automations, and project hooks.
+- Run `./setup.sh --only orca-colab` to add the Colab extension after installing Orca. Approve its fingerprint in Orca if prompted.
 - tokimi requires access to a private repo. Keep `--skip tokimi` if you lack access. The separate GPU TTS service (`--only tts`) requires a compatible `TTS_SERVER_REPO` and a GPU. Use `TTS_SERVER_REF` to select a specific source revision.
 - Install OtherSkill before running `--only skills`. The [skill catalog](skills/manifest.json) distinguishes bundled skills from upstream skills fetched at pinned revisions. Remotion's skill is fetched under its upstream terms.
 - `--only backup` installs a restic timer. Set `RESTIC_PASSWORD_FILE` and `RESTIC_LOCAL_REPO`, and initialize the repository with `restic init`. Use `BACKUP_PATHS_FILE` for a list of absolute paths to include. Set `BACKUP_INCLUDE_AGENT_STATE=1` to also include harness homes, which may contain credentials and chats. Choose a scope before enabling the timer, including on upgrades. For an offsite copy, configure rclone and set `RESTIC_OFFSITE_REPO`.

@@ -8,7 +8,7 @@ export AH_ROOT
 
 # Order matters: later components use tools installed by earlier ones.
 DEFAULT_COMPONENTS=(prereqs agents orca so tokenimum tokimi otherskill skills configs mcp orca-bots services extras)
-OPTIONAL_COMPONENTS=(backup tts)
+OPTIONAL_COMPONENTS=(backup tts orca-colab)
 
 usage() {
   cat <<EOF
@@ -31,6 +31,19 @@ Managed config files may be merged, backed up, or written to a .agent-home sidec
 EOF
 }
 
+validate_skip() {
+  local item remaining=$1, known
+  printf -v known ',%s' "${DEFAULT_COMPONENTS[@]}" "${OPTIONAL_COMPONENTS[@]}"
+  while [[ "$remaining" == *,* ]]; do
+    item=${remaining%%,*}
+    remaining=${remaining#*,}
+    case "$known," in
+      *",$item,"*) ;;
+      *) printf 'error: unknown component in --skip: %q; see --list\n' "$item" >&2; return 2 ;;
+    esac
+  done
+}
+
 DRY_RUN=0 FORCE=0 ALLOW_SYSTEM_PACKAGES=0 ONLY='' SKIP=''
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -39,8 +52,8 @@ while [ $# -gt 0 ]; do
     --allow-system-packages) ALLOW_SYSTEM_PACKAGES=1 ;;
     --only) ONLY=${2:?--only needs a value}; shift ;;
     --only=*) ONLY=${1#*=} ;;
-    --skip) SKIP=${2:?--skip needs a value}; shift ;;
-    --skip=*) SKIP=${1#*=} ;;
+    --skip) SKIP=${2:?--skip needs a value}; validate_skip "$SKIP"; shift ;;
+    --skip=*) SKIP=${1#*=}; validate_skip "$SKIP" ;;
     --list) printf '%s\n' "${DEFAULT_COMPONENTS[@]}" "${OPTIONAL_COMPONENTS[@]/%/ (optional)}"; exit 0 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;

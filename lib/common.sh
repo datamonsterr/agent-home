@@ -108,12 +108,20 @@ place_file() {
   ok "wrote $dest"
 }
 
+keep_config_symlink() {
+  [ "$FORCE" != 1 ] && [ -L "$1" ] || return 1
+  warn "keeping config symlink at $1; update it through your dotfiles or rerun with --force"
+}
+
 # place_once SRC DEST [MODE]: for files the tools themselves keep editing
 # (codex config.toml, ...). Absent -> write. Present and different -> write
 # DEST.agent-home next to it for a manual merge, unless --force.
 place_once() {
   local src=$1 dest=$2 mode=${3:-0644}
-  if [ ! -e "$dest" ] || [ "$FORCE" = 1 ]; then place_file "$src" "$dest" "$mode"; return; fi
+  if { [ ! -e "$dest" ] && [ ! -L "$dest" ]; } || [ "$FORCE" = 1 ]; then
+    place_file "$src" "$dest" "$mode"; return
+  fi
+  if keep_config_symlink "$dest.agent-home"; then return 0; fi
   local tmp; tmp=$(mktemp)
   case "$src" in *.tmpl) render "$src" >"$tmp" ;; *) cat "$src" >"$tmp" ;; esac
   if cmp -s "$tmp" "$dest"; then rm -f "$tmp"; ok "unchanged $dest"; return 0; fi
@@ -149,6 +157,7 @@ place_otherskill_config() {
 # added by other installers (Orca, tokenimum, OtherSkill) survive.
 merge_json() {
   local src=$1 dest=$2 preserve=${3:-} tmp new
+  if keep_config_symlink "$dest"; then return 0; fi
   have jq || die "jq not found"
   tmp=$(mktemp); new=$(mktemp)
   case "$src" in *.tmpl) render "$src" >"$tmp" ;; *) cat "$src" >"$tmp" ;; esac
