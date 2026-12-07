@@ -19,7 +19,7 @@ main() {
     if [ -f "$src/bot-tools.json" ] && have orca; then
       local have_tools='' bot_name srv name url cmd
       bot_name=$(jq -r .name "$src/bot.json")
-      [ "$DRY_RUN" = 1 ] || have_tools=$(orca bot tools --bot "$bot_name" 2>/dev/null || true)
+      [ "$DRY_RUN" = 1 ] || have_tools=$(install_env orca bot tools --bot "$bot_name" 2>/dev/null || true)
       while IFS= read -r srv; do
         name=$(jq -r .name <<<"$srv")
         if awk -v n="$name" '$1 == n {found=1} END{exit !found}' <<<"$have_tools"; then

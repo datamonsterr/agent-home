@@ -169,6 +169,34 @@ colab_without_orca() {
   grep -Fq 'install Orca' "$fixture/setup.log" || fail 'missing Orca error was not actionable'
 }
 
+orca_probe_environment() {
+  local component=$1
+  mkdir -p "$fixture/runtime" "$fixture/home/.orca/bots/techlead"
+  cat >"$fixture/bin/orca" <<'EOF'
+#!/bin/bash
+set -eu
+test "$XDG_RUNTIME_DIR" = "${HOME%/*}/runtime"
+for name in AWS_SECRET_ACCESS_KEY NPM_TOKEN ARBITRARY_MARKER_SECRET; do
+  if [[ -v $name ]]; then printf '%s\n' "$name" >>"$HOME/orca-ambient.log"; fi
+done
+case "$1 $2" in
+  'plugin list') printf '%s\n' 'vzxxbacq.colab' ;;
+  'bot tools') printf '%s\n' context7 cloudflare tts ;;
+  *) exit 2 ;;
+esac
+printf '%s\n' "$1 $2" >>"$HOME/orca-probe.log"
+EOF
+  chmod +x "$fixture/bin/orca"
+  env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
+    XDG_RUNTIME_DIR="$fixture/runtime" AWS_SECRET_ACCESS_KEY=fixture-ambient-value \
+    NPM_TOKEN=fixture-ambient-value ARBITRARY_MARKER_SECRET=fixture-ambient-value \
+    "$ROOT/setup.sh" --only "$component" >"$fixture/setup.log" 2>&1 \
+    || fail "$component inventory fixture did not complete"
+  [ -s "$fixture/home/orca-probe.log" ] || fail "$component did not use the runtime socket for its probe"
+  [ ! -e "$fixture/home/orca-ambient.log" ] || fail "$component inventory inherited unrelated credentials"
+  if grep -Fq 'fixture-ambient-value' "$fixture/setup.log"; then fail 'setup logged a fixture secret'; fi
+}
+
 dry_run_probes() {
   local tool
   for tool in opencode orca-ide node ldd; do
@@ -197,7 +225,11 @@ EOF
 set -eu
 root=$HOME/.copilot
 case "$2" in
-  --update) [ -f "$root/hooks/tokimi.json" ] || exit 0 ;;
+  --list) printf '  ✓ Copilot CLI\n'; exit 0 ;;
+  --update)
+    test "$3 $4" = '--only copilot-cli'
+    test -f "$root/hooks/tokimi.json"
+    printf 'update\n' >>"$HOME/copilot-update.log" ;;
   --only) [ "$3" = copilot-cli ] && command -v copilot >/dev/null && printf 'install\n' >>"$HOME/copilot-install.log" ;;
   *) exit 2 ;;
 esac
@@ -226,6 +258,40 @@ EOF
   [ "$(grep -Fxc '<!-- tokimi-begin -->' "$root/copilot-instructions.md")" = 1 ] \
     || fail 'Tokimi rules were missing or duplicated on rerun'
   [ "$(wc -l < "$fixture/home/copilot-install.log")" = 2 ] || fail 'Tokimi reran the first-install mode'
+  grep -Fxq update "$fixture/home/copilot-update.log" || fail 'Tokimi skipped an ordinary installed Copilot update'
+}
+
+tokimi_selective_targets() {
+  mkdir -p "$fixture/home/dev/tokimi/.git" "$fixture/claude-target" "$fixture/plugin-target" \
+    "$fixture/opencode/plugins/tokimi"
+  ln -s "$fixture/claude-target" "$fixture/claude"
+  ln -s "$fixture/plugin-target" "$fixture/opencode/plugins/tokimi/tokimi-hooks"
+  cat >"$fixture/bin/git" <<'EOF'
+#!/bin/bash
+if [ "$3" = config ]; then printf 'https://github.com/datamonsterr/tokimi.git\n'; fi
+EOF
+  cat >"$fixture/bin/node" <<'EOF'
+#!/bin/bash
+set -eu
+test "$OPENCODE_CONFIG_DIR" = "$HOME/../opencode"
+case "$2" in
+  --list) printf '  ✓ Claude Code\n  ✓ OpenCode\n  ✓ Copilot CLI\n' ;;
+  --only) test "$3" = copilot-cli; printf 'installed\n' >"$HOME/copilot.log" ;;
+  *) exit 2 ;;
+esac
+EOF
+  cat >"$fixture/bin/claude" <<'EOF'
+#!/bin/bash
+printf 'unexpected\n' >"$HOME/claude.log"
+EOF
+  chmod +x "$fixture/bin/"*
+  env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
+    CLAUDE_CONFIG_DIR="$fixture/claude" OPENCODE_CONFIG_DIR="$fixture/home/../opencode" \
+    "$ROOT/setup.sh" --only tokimi >"$fixture/setup.log" 2>&1 \
+    || fail 'Tokimi did not skip the linked harness destinations independently'
+  [ -f "$fixture/home/copilot.log" ] || fail 'linked harnesses blocked the safe Copilot setup'
+  [ ! -e "$fixture/home/claude.log" ] || fail 'linked Claude config still invoked the plugin installer'
+  [ -z "$(ls -A "$fixture/claude-target")$(ls -A "$fixture/plugin-target")" ] || fail 'Tokimi modified a linked harness target'
 }
 
 installer_environment() {
@@ -417,7 +483,11 @@ case "$3" in
   *) exit 1 ;;
 esac
 EOF
-  printf '#!/bin/bash\nprocess-fixture node\n' >"$fixture/bin/node"
+  cat >"$fixture/bin/node" <<'EOF'
+#!/bin/bash
+process-fixture node
+if [ "$2" = --list ]; then printf '  ✓ Claude Code\n'; fi
+EOF
   printf '#!/bin/bash\nprocess-fixture systemctl\n' >"$fixture/bin/systemctl"
   printf '#!/bin/bash\nexit 0\n' >"$fixture/home/.local/bin/so"
   printf '#!/bin/bash\nexit 0\n' >"$fixture/bin/claude"
@@ -480,7 +550,7 @@ component_lists() {
 }
 
 if [ "$#" -eq 0 ]; then
-  set -- tokenimum tokenimum_install tokenimum_symlink skip symlink colab colab_without_orca dry_run_probes tokimi_copilot \
+  set -- tokenimum tokenimum_install tokenimum_symlink skip symlink colab colab_without_orca colab_probe_environment orca_bots_probe_environment dry_run_probes tokimi_copilot tokimi_selective_targets \
     installer_environment config_directory_links config_root_aliases backup_preview backup_preview_no_envsubst only_csv skip_csv \
     claude_instructions claude_keybindings active_opencode_config nested_config_root \
     so_checkout_environment tokimi_environment systemd_environment
@@ -488,7 +558,9 @@ fi
 for test_case in "$@"; do
   reset_fixture
   case "$test_case" in
-    tokenimum|tokenimum_install|tokenimum_symlink|skip|symlink|colab|colab_without_orca|dry_run_probes|tokimi_copilot) "$test_case" ;;
+    tokenimum|tokenimum_install|tokenimum_symlink|skip|symlink|colab|colab_without_orca|dry_run_probes|tokimi_copilot|tokimi_selective_targets) "$test_case" ;;
+    colab_probe_environment) orca_probe_environment orca-colab ;;
+    orca_bots_probe_environment) orca_probe_environment orca-bots ;;
     installer_environment|config_directory_links|config_root_aliases|active_opencode_config|nested_config_root) "$test_case" ;;
     claude_instructions|claude_keybindings) active_claude_config ;;
     so_checkout_environment|tokimi_environment|systemd_environment) subprocess_environment ;;
