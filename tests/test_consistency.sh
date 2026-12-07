@@ -305,6 +305,13 @@ printf '%s\n' version > "$upstream/source.txt"
 git -C "$upstream" add source.txt
 git -C "$upstream" -c user.name=Fixture -c user.email=fixture@example.invalid commit -q -m initial
 pin=$(git -C "$upstream" rev-parse HEAD)
+mkdir "$work/unmanaged"
+printf '%s\n' local > "$work/unmanaged/local.txt"
+if (git_checkout "$upstream" "$work/unmanaged" "$pin"); then
+  echo 'accepted an unmanaged nonempty source directory' >&2
+  exit 1
+fi
+test ! -e "$work/unmanaged/.git"
 if (git_checkout "$upstream" "$work/checkout" missing-ref); then
   echo 'accepted an unavailable source revision' >&2
   exit 1

@@ -177,6 +177,11 @@ git_checkout() {
       [ -z "$status" ] || die "$dir has local changes; use a clean source checkout"
     fi
   else
+    if [ -d "$dir" ] && [ "$DRY_RUN" != 1 ]; then
+      local children
+      children=$(find "$dir" -mindepth 1 -maxdepth 1 -print -quit) || die "cannot inspect $dir"
+      [ -z "$children" ] || die "$dir is not an empty source directory"
+    fi
     run git init --quiet -- "$dir" || return
     run git -C "$dir" remote add -- origin "$url" || return
   fi
