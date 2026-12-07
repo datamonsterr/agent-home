@@ -13,8 +13,7 @@ main() {
   log "install Orca $ver"
   local tmp
   if [ "$DRY_RUN" = 1 ]; then tmp=/tmp/orca-install-dryrun; else tmp=$(mktemp -d); fi
-  if ! run curl -fsSL -o "$tmp/orca.AppImage" "https://github.com/stablyai/orca/releases/download/v$ver/$asset" ||
-     ! run bash -o pipefail -c 'printf "%s  %s\n" "$1" "$2" | sha256sum --check --status' _ "$digest" "$tmp/orca.AppImage"; then
+  if ! download_verified "https://github.com/stablyai/orca/releases/download/v$ver/$asset" "$tmp/orca.AppImage" "$digest"; then
     run rm -rf -- "$tmp"
     die "cannot download or verify Orca $ver"
   fi

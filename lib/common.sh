@@ -52,6 +52,12 @@ run_sh() {
   bash -o pipefail -c "$1"
 }
 
+download_verified() {
+  local url=$1 dest=$2 digest=$3 checksum=${4:-sha256sum}
+  run curl --proto '=https' --proto-redir '=https' -fsSL -o "$dest" "$url" &&
+    run bash -o pipefail -c 'printf "%s  %s\n" "$1" "$2" | "$3" --check --status' _ "$digest" "$dest" "$checksum"
+}
+
 # backup PATH: move an existing file/link aside with a timestamped suffix.
 backup() {
   local p=$1
@@ -204,6 +210,13 @@ at_pinned_version() {
 
 is_arch() { [ -f /etc/arch-release ]; }
 
+linux_libc() {
+  case "$(ldd --version 2>&1 || true)" in
+    *musl*) printf '%s\n' musl ;;
+    *) printf '%s\n' gnu ;;
+  esac
+}
+
 # install_tool NAME: install a manifest tool unless already at its pin
 # (or, for unpinned tools, present at all). Prefers the `arch` command on Arch.
 install_tool() {
@@ -213,7 +226,13 @@ install_tool() {
   at_pinned_version "$name" && return 0
   cmd=$(tool_field "$name" install)
   if is_arch && [ -n "$(tool_field "$name" arch)" ]; then cmd=$(tool_field "$name" arch); fi
-  [ "$cmd" = builtin ] && die "install_tool: $name is installed by its component"
+  if [ "$cmd" = builtin ]; then
+    local installer="install_${name//-/_}"
+    declare -F "$installer" >/dev/null || die "install_tool: $name is installed by its component"
+    log "install $name ${pin:+($pin)}"
+    "$installer"
+    return
+  fi
   if [[ "$cmd" == sudo\ * ]] && [ "${ALLOW_SYSTEM_PACKAGES:-0}" != 1 ]; then
     [ "$DRY_RUN" = 1 ] || die "install $name manually or rerun with --allow-system-packages"
     warn "installing $name requires --allow-system-packages"
@@ -259,13 +278,10 @@ load_env() {
 # component_tools C: names of manifest tools owned by component C.
 component_tools() { jq -r --arg c "$1" '.tools[] | select(.component==$c) | .name' "$AH_ROOT/manifest/tools.json"; }
 
-# install_component_tools C: install_tool for each tool of component C, skipping `builtin` ones.
+# install_component_tools C: install each tool managed by component C.
 install_component_tools() {
   local t
-  for t in $(component_tools "$1"); do
-    [ "$(tool_field "$t" install)" = builtin ] && continue
-    install_tool "$t"
-  done
+  for t in $(component_tools "$1"); do install_tool "$t"; done
 }
 
 # write_secret_env FILE VAR...: write VAR=value lines (0600) for vars that are set.

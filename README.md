@@ -15,7 +15,7 @@ cd agent-home
 ./setup.sh --dry-run --skip tokimi
 ```
 
-Run setup as your regular user. It writes to your home directory and uses upstream installers, so review the preview and [tool manifest](manifest/tools.json) first. For a smaller install, use `--only` and include any prerequisites you need.
+Run setup as your regular user. It writes to your home directory and uses upstream packages and installers. Review the preview and [tool manifest](manifest/tools.json) first. For a smaller install, use `--only` and include any prerequisites you need. You can preinstall a tool yourself before running setup.
 
 ```sh
 ./setup.sh --only prereqs,agents
@@ -38,7 +38,7 @@ Setup merges some settings and backs up managed files it replaces. For tool-mana
 - Install OtherSkill before running `--only skills`. The [skill catalog](skills/manifest.json) distinguishes bundled skills from upstream skills fetched at pinned revisions. Remotion's skill is fetched under its upstream terms.
 - `--only backup` installs a restic timer. Set `RESTIC_PASSWORD_FILE` and `RESTIC_LOCAL_REPO`, and initialize the repository with `restic init`. Use `BACKUP_PATHS_FILE` for a list of absolute paths to include. Set `BACKUP_INCLUDE_AGENT_STATE=1` to also include harness homes, which may contain credentials and chats. Choose a scope before enabling the timer, including on upgrades. For an offsite copy, configure rclone and set `RESTIC_OFFSITE_REPO`.
 
-The [MCP manifest](manifest/mcp.json) shows which harnesses use each service and how it is registered.
+The [MCP manifest](manifest/mcp.json) shows which harnesses use each service. For Claude's Context7 or OpenRouter MCP server, set the matching key in the environment that launches Claude. Setup registers a reference to the variable. To migrate an existing user-scoped entry, remove it with `claude mcp remove <name> --scope user` and rerun `./setup.sh --only mcp`.
 
 ## Checks
 

@@ -353,6 +353,38 @@ run_sh 'test -z "${OPENROUTER_API_KEY+x}"'
   have() { [ "$1" != claude ] && command -v "$1" >/dev/null 2>&1; }
   main
 )
+(
+  # shellcheck source=components/mcp.sh
+  . "$AH_ROOT/components/mcp.sh"
+  CONTEXT7_API_KEY=fixture-context7
+  OPENROUTER_API_KEY=fixture-openrouter
+  have() { [ "$1" = claude ]; }
+  claude() {
+    if [ "$2" = list ]; then return 0; fi
+    printf '%s\n' "$@" >> "$work/claude-argv"
+  }
+  main
+  grep -Fxq 'CONTEXT7_API_KEY: ${CONTEXT7_API_KEY}' "$work/claude-argv"
+  grep -Fxq 'Authorization: Bearer ${OPENROUTER_API_KEY}' "$work/claude-argv"
+  ! grep -Fq 'fixture-' "$work/claude-argv"
+)
+(
+  export XDG_RUNTIME_DIR="$work/memory-runtime"
+  # Load the functions without starting the daemon or signaling a process.
+  # shellcheck disable=SC1090
+  . <(sed '/^# On start,/,$d' "$AH_ROOT/bin/mem-guard")
+  tr() { printf 'fixture-private-argv'; }
+  tree_rss_mb() { printf '300'; }
+  start_time() { printf '1'; }
+  descendants() { :; }
+  kill() { :; }
+  notify() { printf '%s\n' "$3"; }
+  notice=$(freeze "$BASHPID")
+  if grep -Fq 'fixture-private-argv' <<< "$notice"; then
+    echo 'included process arguments in the memory guard notification' >&2
+    exit 1
+  fi
+)
 if run_sh 'false | true'; then
   echo 'installer pipeline ignored a failing command' >&2
   exit 1
