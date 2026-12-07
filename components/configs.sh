@@ -6,7 +6,7 @@ main() {
   # Claude Code
   merge_json "$c/claude/settings.json.tmpl" "$HOME/.claude/settings.json"
   place_config_file "$c/claude/hooks/mem-admission.sh" "$HOME/.claude/hooks/mem-admission.sh" 0755
-  place_config_file "$c/claude/keybindings.json" "$HOME/.claude/keybindings.json"
+  place_once "$c/claude/keybindings.json" "$HOME/.claude/keybindings.json"
   merge_markdown "$c/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
   # Codex
   place_once "$c/codex/config.toml.tmpl" "$HOME/.codex/config.toml"
@@ -15,7 +15,7 @@ main() {
   merge_json "$c/opencode/cli.json" "$XDG_CONFIG_HOME/opencode/cli.json"
   local f
   for f in "$c"/opencode/agents/*.md "$c"/opencode/commands/*.md; do
-    place_config_file "$f" "$XDG_CONFIG_HOME/opencode/$(basename "$(dirname "$f")")/$(basename "$f")"
+    place_once "$f" "$XDG_CONFIG_HOME/opencode/$(basename "$(dirname "$f")")/$(basename "$f")"
   done
   # Antigravity CLI (agy)
   merge_json "$c/agy/settings.json.tmpl" "$HOME/.gemini/antigravity-cli/settings.json"
@@ -23,11 +23,11 @@ main() {
   merge_markdown "$c/agy/GEMINI.md" "$HOME/.gemini/GEMINI.md"
 }
 
-# merge_markdown SRC DEST: own the part of DEST above the first tool-managed
-# block (<!-- so:begin -->, <!-- tokimi-begin -->); keep those blocks as they are.
+# With --force, replace the instructions above the first tool-managed block.
 merge_markdown() {
   local src=$1 dest=$2 tmp
   if keep_config_directory_symlink "$dest" || keep_config_symlink "$dest"; then return 0; fi
+  if [ "$FORCE" != 1 ]; then place_once "$src" "$dest"; return; fi
   if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] write %s (keeping tool-managed blocks)\n' "$dest"; return 0; fi
   tmp=$(mktemp)
   cat "$src" >"$tmp"

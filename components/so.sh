@@ -4,7 +4,7 @@ main() {
   local dir=$AH_SRC_DIR/so rev
   rev=$(tool_field so version)
   git_checkout https://github.com/datamonsterr/so.git "$dir" "$rev"
-  if [ "$DRY_RUN" != 1 ] && [ -x "$AH_BIN_DIR/so" ] && [ "$(git -C "$dir" rev-parse HEAD)" = "$rev" ] \
+  if [ "$DRY_RUN" != 1 ] && [ -x "$AH_BIN_DIR/so" ] && [ "$(install_env git -C "$dir" rev-parse HEAD)" = "$rev" ] \
      && [ "$AH_BIN_DIR/so" -nt "$dir/.git/HEAD" ]; then
     ok "so at $rev already built"
   else
@@ -26,7 +26,7 @@ main() {
     place_once "$f" "$XDG_CONFIG_HOME/so/accounts/$(basename "$f")"
   done
   place_config_file "$AH_ROOT/systemd/so.service.tmpl" "$XDG_CONFIG_HOME/systemd/user/so.service"
-  run "$AH_BIN_DIR/so" install --yes
+  run_install "$AH_BIN_DIR/so" install --yes
   systemd_user_enable so.service
   warn "sign in SO accounts: so account login <name> (see so account list)"
 }

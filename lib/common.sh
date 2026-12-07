@@ -46,12 +46,13 @@ run() {
   "$@"
 }
 
-# Forward runtime paths and explicit config locations to installers and builds.
+# Forward runtime paths and explicit config locations to setup subprocesses.
 install_env() {
   local name
   local -a vars=()
-  for name in HOME PATH TMPDIR TERM LANG LC_ALL AH_ROOT AH_BIN_DIR AH_SRC_DIR \
+  for name in HOME PATH TMPDIR TERM LANG LC_ALL CI AH_ROOT AH_BIN_DIR AH_SRC_DIR \
     XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME XDG_RUNTIME_DIR \
+    DBUS_SESSION_BUS_ADDRESS COPILOT_HOME TOKIMI_HOME CLAUDE_CONFIG_DIR CODEX_HOME PI_CODING_AGENT_DIR \
     CARGO_HOME RUSTUP_HOME MISE_CONFIG_DIR MISE_DATA_DIR MISE_CACHE_DIR \
     NPM_CONFIG_USERCONFIG npm_config_userconfig SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE NODE_EXTRA_CA_CERTS; do
     if [[ -v $name ]]; then vars+=("$name=${!name}"); fi
@@ -137,14 +138,9 @@ keep_config_symlink() {
 
 keep_config_directory_symlink() {
   [ "$FORCE" != 1 ] || return 1
-  local dir boundary=/ home=${HOME%/} config=${XDG_CONFIG_HOME%/}
-  # Trust the selected home path and check an external config root itself.
-  case "$1" in
-    "$home"/*) boundary=$home ;;
-    "$config"/*)
-      while [[ "$config" == */. ]]; do config=${config%/.}; done
-      boundary=$(dirname -- "$config") ;;
-  esac
+  local dir boundary=/ home=${HOME%/}
+  # Trust the selected home path. Inspect every ancestor of external destinations.
+  case "$1" in "$home"/*) boundary=$home ;; esac
   dir=$(dirname -- "$1")
   while [ "$dir" != "$boundary" ] && [ "$dir" != / ] && [ "$dir" != . ]; do
     if [ -L "$dir" ]; then
@@ -206,9 +202,8 @@ place_otherskill_config() {
   return "$rc"
 }
 
-# merge_json SRC DEST: deep-merge rendered SRC into existing DEST (SRC wins on
-# scalars/objects). For `hooks.<event>` arrays, entries are unioned so hooks
-# added by other installers (Orca, tokenimum, OtherSkill) survive.
+# merge_json SRC DEST: add missing defaults, or apply managed values with --force.
+# Hooks from both sources survive, including hooks from other installers.
 merge_json() {
   local src=$1 dest=$2 preserve=${3:-} tmp new
   if keep_config_directory_symlink "$dest" || keep_config_symlink "$dest"; then return 0; fi
@@ -217,9 +212,9 @@ merge_json() {
   tmp=$(mktemp); new=$(mktemp)
   case "$src" in *.tmpl) render "$src" >"$tmp" ;; *) cat "$src" >"$tmp" ;; esac
   if [ ! -f "$dest" ]; then cp "$tmp" "$new"; else
-    jq -s --arg preserve "$preserve" '
+    jq -s --arg preserve "$preserve" --arg force "$FORCE" '
       .[0] as $old | .[1] as $tpl
-      | ($old * $tpl)
+      | (if $force == "1" then $old * $tpl else $tpl * $old end)
       | if ($old.hooks // null) != null and ($tpl.hooks // null) != null then
           .hooks = (( ($old.hooks | keys) + ($tpl.hooks | keys) | unique
                      | map({ (.): ((($old.hooks[.] // []) + ($tpl.hooks[.] // [])) | unique) }) | add ) // {})
@@ -234,15 +229,15 @@ merge_json() {
   ok "merged $dest"
 }
 
-# git_checkout URL DIR REF: check out the requested tag, branch or SHA from URL.
+# git_checkout URL DIR REF [GH_TOKEN]: check out a source. An optional token is for fetch only.
 git_checkout() {
-  local url=$1 dir=$2 ref=$3
+  local url=$1 dir=$2 ref=$3 token=${4:-}
   if [ -e "$dir/.git" ]; then
     if [ "$DRY_RUN" != 1 ]; then
       local origin status
-      origin=$(git -C "$dir" config --local --get-all remote.origin.url) || die "$dir has no configured origin"
+      origin=$(install_env git -C "$dir" config --local --get-all remote.origin.url) || die "$dir has no configured origin"
       [ "$origin" = "$url" ] || die "$dir has a different origin; choose a clean source directory"
-      status=$(git -C "$dir" status --porcelain) || die "cannot inspect $dir"
+      status=$(install_env git -C "$dir" status --porcelain) || die "cannot inspect $dir"
       [ -z "$status" ] || die "$dir has local changes; use a clean source checkout"
     fi
   else
@@ -251,11 +246,19 @@ git_checkout() {
       children=$(find "$dir" -mindepth 1 -maxdepth 1 -print -quit) || die "cannot inspect $dir"
       [ -z "$children" ] || die "$dir is not an empty source directory"
     fi
-    run git init --quiet -- "$dir" || return
-    run git -C "$dir" remote add -- origin "$url" || return
+    run_install git init --quiet -- "$dir" || return
+    run_install git -C "$dir" remote add -- origin "$url" || return
   fi
-  run git -C "$dir" fetch --quiet --no-tags -- origin "$ref" || return
-  run git -C "$dir" checkout --quiet --detach FETCH_HEAD
+  local -a fetch=(git -C "$dir" fetch --quiet --no-tags -- origin "$ref")
+  if [ "$DRY_RUN" = 1 ] || [ -z "$token" ]; then
+    run_install "${fetch[@]}" || return
+  else
+    # Pass the credential on a private descriptor instead of a command argument.
+    # shellcheck disable=SC2016
+    install_env bash -c 'IFS= read -r -d "" GH_TOKEN <&3 || exit; export GH_TOKEN; exec 3<&-; exec "$@"' \
+      _ "${fetch[@]}" 3< <(printf '%s\0' "$token") || return
+  fi
+  run_install git -C "$dir" checkout --quiet --detach FETCH_HEAD
 }
 
 # tool_field NAME FIELD: read a field of manifest/tools.json.
@@ -312,11 +315,11 @@ install_tool() {
 # systemd_user_enable UNIT: daemon-reload + enable --now, skipped when no user bus (containers).
 systemd_user_enable() {
   if keep_config_directory_symlink "$XDG_CONFIG_HOME/systemd/user/$1"; then return 0; fi
-  if [ "$DRY_RUN" != 1 ] && ! systemctl --user show-environment >/dev/null 2>&1; then
+  if [ "$DRY_RUN" != 1 ] && ! install_env systemctl --user show-environment >/dev/null 2>&1; then
     warn "no systemd user session; enable $1 later with: systemctl --user enable --now $1"; return 0
   fi
-  run systemctl --user daemon-reload
-  run systemctl --user enable --now "$1"
+  run_install systemctl --user daemon-reload
+  run_install systemctl --user enable --now "$1"
 }
 
 # Read supported .env settings without passing provider credentials to child processes.

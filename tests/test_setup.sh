@@ -312,8 +312,8 @@ config_root_aliases() {
   ln -s "$fixture/linked-root" "$alias/linked-xdg"
 
   env -i HOME="$alias/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
-    XDG_CONFIG_HOME="$alias/xdg" "$ROOT/setup.sh" --only configs >"$fixture/setup.log" 2>&1 \
-    || fail 'setup failed with a system alias above HOME and the XDG config root'
+    XDG_CONFIG_HOME="$fixture/roots/xdg" "$ROOT/setup.sh" --only configs >"$fixture/setup.log" 2>&1 \
+    || fail 'setup failed with a system alias above HOME and a regular external XDG config root'
   [ -f "$fixture/roots/home/.claude/settings.json" ] || fail 'setup refused a regular config under the selected HOME'
   [ -f "$fixture/roots/xdg/opencode/opencode.json" ] || fail 'setup refused a regular explicit XDG config root'
 
@@ -324,6 +324,121 @@ config_root_aliases() {
     [ -z "$(ls -A "$fixture/linked-root")" ] || fail 'setup wrote through an explicit linked XDG config root'
   done
   [ "$(readlink "$alias/linked-xdg")" = "$fixture/linked-root" ] || fail 'setup replaced the explicit XDG config root link'
+}
+
+active_claude_config() {
+  local dir="$fixture/home/.claude" active template
+  mkdir -p "$dir"
+  if [ "$test_case" = claude_instructions ]; then
+    active="$dir/CLAUDE.md"
+    template="$ROOT/config/claude/CLAUDE.md"
+    printf 'User instructions\n\n<!-- tokimi-begin -->\nOwned instructions\n<!-- tokimi-end -->\n' >"$active"
+  else
+    active="$dir/keybindings.json"
+    template="$ROOT/config/claude/keybindings.json"
+    printf '{"bindings":[]}\n' >"$active"
+  fi
+  cp "$active" "$fixture/before"
+  setup --only configs || fail 'active Claude config fixture failed to run'
+  cmp -s "$fixture/before" "$active" || fail "default setup changed the active $test_case file"
+  cmp -s "$template" "$active.agent-home" || fail "default setup omitted the $test_case sidecar"
+
+  setup --only configs --force || fail "forced $test_case setup failed"
+  cmp -s "$fixture/before" "$active" && fail "forced setup did not replace $test_case"
+  local backups=("$active".agent-home-bak.*)
+  cmp -s "$fixture/before" "${backups[0]}" || fail "forced setup omitted the $test_case backup"
+  if [ "$test_case" = claude_instructions ]; then
+    grep -Fxq 'Owned instructions' "$active" || fail 'forced setup dropped the managed instruction block'
+  else
+    cmp -s "$template" "$active" || fail 'forced setup did not apply managed keybindings'
+  fi
+}
+
+active_opencode_config() {
+  local active="$fixture/home/.config/opencode/opencode.json"
+  mkdir -p "$(dirname "$active")"
+  printf '{"model":"fixture/user-model","mcp":{"context7":{"enabled":false}}}\n' >"$active"
+  setup --only configs || fail 'active OpenCode config fixture failed to run'
+  jq -e '.model == "fixture/user-model" and .mcp.context7.enabled == false' "$active" >/dev/null \
+    || fail 'default setup changed the active OpenCode model or user MCP value'
+  jq -e '.mcp.context7.type == "remote" and has("permission")' "$active" >/dev/null \
+    || fail 'default setup omitted missing nested OpenCode defaults'
+
+  setup --only configs --force || fail 'forced OpenCode setup failed'
+  jq -e --slurpfile defaults "$ROOT/config/opencode/opencode.json" \
+    '.model == $defaults[0].model and .mcp.context7.enabled == true' "$active" >/dev/null \
+    || fail 'forced setup did not apply managed OpenCode values'
+}
+
+nested_config_root() {
+  local link="$fixture/linked" target="$fixture/target"
+  mkdir -p "$target"
+  printf 'keep\n' >"$target/sentinel"
+  ln -s "$target" "$link"
+  env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
+    XDG_CONFIG_HOME="$link/nested/xdg" "$ROOT/setup.sh" --only configs >"$fixture/setup.log" 2>&1 \
+    || fail 'setup could not handle a nested XDG location below a directory link'
+  [ "$(readlink "$link")" = "$target" ] || fail 'setup replaced an XDG ancestor link'
+  [ "$(ls -A "$target")" = sentinel ] || fail 'setup created child directories below an XDG ancestor link'
+  [ "$(cat "$target/sentinel")" = keep ] || fail 'setup changed the linked target'
+}
+
+subprocess_environment() {
+  local component tool
+  case "$test_case" in
+    so_checkout_environment) component=so; tool=git ;;
+    tokimi_environment) component=tokimi; tool=node ;;
+    systemd_environment) component=services; tool=systemctl ;;
+  esac
+  mkdir -p "$fixture/home/dev/$component/.git" "$fixture/home/.local/bin" "$fixture/runtime"
+  jq -r '.tools[] | select(.name == "so") | .version' "$ROOT/manifest/tools.json" >"$fixture/home/so-revision"
+  cat >"$fixture/bin/process-fixture" <<'EOF'
+#!/bin/bash
+set -eu
+name=$1
+shift
+test "$XDG_RUNTIME_DIR" = "${HOME%/*}/runtime"
+test "$DBUS_SESSION_BUS_ADDRESS" = "unix:path=$XDG_RUNTIME_DIR/bus"
+printf '%s\n' "$name" >>"$HOME/processes.log"
+for key in AWS_SECRET_ACCESS_KEY NPM_TOKEN ARBITRARY_MARKER_SECRET; do
+  if [[ -v $key ]]; then printf '%s\n' "$name" >>"$HOME/ambient.log"; fi
+done
+if [[ -v GH_TOKEN ]]; then printf '%s\n' "$name" >>"$HOME/github-scope.log"; fi
+if [ "$name" = git-fetch ] && [[ -v GH_TOKEN ]]; then test "$GH_TOKEN" = fixture-token-input; fi
+EOF
+  cat >"$fixture/bin/git" <<'EOF'
+#!/bin/bash
+set -eu
+process-fixture "git-$3"
+case "$3" in
+  config) printf 'https://github.com/datamonsterr/%s.git\n' "${2##*/}" ;;
+  rev-parse) cat "$HOME/so-revision" ;;
+  status|fetch|checkout) ;;
+  *) exit 1 ;;
+esac
+EOF
+  printf '#!/bin/bash\nprocess-fixture node\n' >"$fixture/bin/node"
+  printf '#!/bin/bash\nprocess-fixture systemctl\n' >"$fixture/bin/systemctl"
+  printf '#!/bin/bash\nexit 0\n' >"$fixture/home/.local/bin/so"
+  printf '#!/bin/bash\nexit 0\n' >"$fixture/bin/claude"
+  chmod +x "$fixture/bin/"* "$fixture/home/.local/bin/so"
+
+  env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
+    XDG_RUNTIME_DIR="$fixture/runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$fixture/runtime/bus" \
+    AWS_SECRET_ACCESS_KEY=fixture-ambient-value NPM_TOKEN=fixture-ambient-value \
+    ARBITRARY_MARKER_SECRET=fixture-ambient-value GH_TOKEN=fixture-token-input \
+    "$ROOT/setup.sh" --only "$component" >"$fixture/setup.log" 2>&1 \
+    || fail 'the subprocess fixture failed to complete'
+  grep -Eq "^$tool(-.*)?$" "$fixture/home/processes.log" || fail "setup did not execute $tool"
+  if [ -f "$fixture/home/ambient.log" ] && grep -Eq "^$tool(-.*)?$" "$fixture/home/ambient.log"; then
+    fail "$tool inherited unrelated variables"
+  fi
+  if [ "$component" = tokimi ]; then
+    [ "$(cat "$fixture/home/github-scope.log")" = git-fetch ] || fail 'the private source token was not scoped to the Tokimi fetch'
+  else
+    [ ! -e "$fixture/home/github-scope.log" ] || fail 'an unrelated subprocess received the private source token'
+  fi
+  if grep -Eq 'fixture-ambient-value|fixture-token-input' "$fixture/setup.log"; then fail 'setup logged a fixture secret'; fi
 }
 
 backup_preview() {
@@ -366,13 +481,17 @@ component_lists() {
 
 if [ "$#" -eq 0 ]; then
   set -- tokenimum tokenimum_install tokenimum_symlink skip symlink colab colab_without_orca dry_run_probes tokimi_copilot \
-    installer_environment config_directory_links config_root_aliases backup_preview backup_preview_no_envsubst only_csv skip_csv
+    installer_environment config_directory_links config_root_aliases backup_preview backup_preview_no_envsubst only_csv skip_csv \
+    claude_instructions claude_keybindings active_opencode_config nested_config_root \
+    so_checkout_environment tokimi_environment systemd_environment
 fi
 for test_case in "$@"; do
   reset_fixture
   case "$test_case" in
     tokenimum|tokenimum_install|tokenimum_symlink|skip|symlink|colab|colab_without_orca|dry_run_probes|tokimi_copilot) "$test_case" ;;
-    installer_environment|config_directory_links|config_root_aliases) "$test_case" ;;
+    installer_environment|config_directory_links|config_root_aliases|active_opencode_config|nested_config_root) "$test_case" ;;
+    claude_instructions|claude_keybindings) active_claude_config ;;
+    so_checkout_environment|tokimi_environment|systemd_environment) subprocess_environment ;;
     backup_preview|backup_preview_no_envsubst) backup_preview ;;
     only_csv|skip_csv) component_lists ;;
     *) fail "unknown fixture: $test_case" ;;

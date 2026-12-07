@@ -9,7 +9,7 @@ main() {
       warn "bot $bot does not exist yet: create it in Orca as \"$(jq -r .name "$src/bot.json")\" (agent $(jq -r .agent "$src/bot.json")), folder name $bot, then rerun --only orca-bots"
       continue
     fi
-    place_config_file "$src/SOUL.md" "$dest/SOUL.md"
+    place_once "$src/SOUL.md" "$dest/SOUL.md"
     if [ -d "$src/skills" ]; then
       while IFS= read -r f; do
         place_config_file "$f" "$dest/skills/${f#"$src/skills/"}"

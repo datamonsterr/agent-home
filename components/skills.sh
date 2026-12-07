@@ -39,9 +39,9 @@ main() {
               repo_dir="$_SKILLS_CACHE_DIR/repo-$repo_idx"
             fi
             run mkdir -p "$repo_dir"
-            run git -C "$repo_dir" init --quiet
-            run git -C "$repo_dir" fetch --quiet --depth 1 "$upstream" "$ref"
-            run git -C "$repo_dir" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
+            run_install git -C "$repo_dir" init --quiet
+            run_install git -C "$repo_dir" fetch --quiet --depth 1 "$upstream" "$ref"
+            run_install git -C "$repo_dir" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
             fetched_repos[$key]=$repo_dir
           fi
           src_path=${fetched_repos[$key]}

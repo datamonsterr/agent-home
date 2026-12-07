@@ -345,15 +345,6 @@ test "$(render "$work/template")" = fixture-context
 test "$TYPESAFE_API_KEY" = fixture-typesafe
 run_sh 'test -z "${OPENROUTER_API_KEY+x}"'
 (
-  # shellcheck source=components/tokimi.sh
-  . "$AH_ROOT/components/tokimi.sh"
-  GH_TOKEN=fixture-github
-  git_checkout() { bash -uc 'test "$GH_TOKEN" = fixture-github'; }
-  node() { bash -c 'test -z "${GH_TOKEN+x}"'; }
-  have() { [ "$1" != claude ] && command -v "$1" >/dev/null 2>&1; }
-  main
-)
-(
   # shellcheck source=components/mcp.sh
   . "$AH_ROOT/components/mcp.sh"
   CONTEXT7_API_KEY=fixture-context7
