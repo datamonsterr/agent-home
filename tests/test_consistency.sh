@@ -293,6 +293,104 @@ jq -e '[.fallback[]? | select(.provider == "cloudflare")] | length == 0' "$os_de
 rm -rf "$os_root"
 [ "$fail" -eq "$b" ] && pass "OtherSkill manifest pin and config placement behave cleanly"
 
+echo "==> 9. Validate checkout, installation and backup safety"
+b=$fail
+safe_root=$(mktemp -d)
+if ! env -i PATH=/usr/bin:/bin HOME="$safe_root" AH_ROOT="$ROOT" bash -seu -o pipefail -s "$safe_root" <<'FIXTURE'
+. "$AH_ROOT/lib/common.sh"
+work=$1
+upstream=$work/upstream
+git init -q -b main "$upstream"
+printf '%s\n' version > "$upstream/source.txt"
+git -C "$upstream" add source.txt
+git -C "$upstream" -c user.name=Fixture -c user.email=fixture@example.invalid commit -q -m initial
+pin=$(git -C "$upstream" rev-parse HEAD)
+if (git_checkout "$upstream" "$work/checkout" missing-ref); then
+  echo 'accepted an unavailable source revision' >&2
+  exit 1
+fi
+git_checkout "$upstream" "$work/checkout" "$pin"
+test "$(git -C "$work/checkout" rev-parse HEAD)" = "$pin"
+test -f "$work/checkout/source.txt"
+if (git_checkout "$work/other" "$work/checkout" "$pin"); then
+  echo 'accepted a checkout from a different origin' >&2
+  exit 1
+fi
+printf 'local file\n' > "$work/checkout/local.txt"
+if (git_checkout "$upstream" "$work/checkout" "$pin"); then
+  echo 'accepted a dirty source checkout' >&2
+  exit 1
+fi
+test -f "$work/checkout/local.txt"
+for version in first second; do
+  printf '%s\n' "$version" > "$work/config"
+  backup "$work/config"
+done
+grep -qx first "$work"/config.agent-home-bak.*
+grep -qx second "$work"/config.agent-home-bak.*
+export OPENROUTER_API_KEY=fixture-value
+printf '%s\n' 'CONTEXT7_API_KEY=fixture-context' > "$work/setup.env"
+printf '%s\n' '${CONTEXT7_API_KEY}' > "$work/template"
+load_env "$work/setup.env"
+bash -c 'test -z "${OPENROUTER_API_KEY+x}${CONTEXT7_API_KEY+x}"'
+test "$(render "$work/template")" = fixture-context
+run_sh 'test -z "${OPENROUTER_API_KEY+x}"'
+if run_sh 'false | true'; then
+  echo 'installer pipeline ignored a failing command' >&2
+  exit 1
+fi
+write_secret_env "$work/secret.env" OPENROUTER_API_KEY
+chmod 644 "$work/secret.env"
+write_secret_env "$work/secret.env" OPENROUTER_API_KEY
+test "$(stat -c '%a' "$work/secret.env")" = 600
+
+tool_field() {
+  case "$2" in
+    check) echo 'false' ;;
+    install|arch) echo 'sudo true' ;;
+  esac
+}
+sudo() { test "$1" = true; }
+export -f sudo
+if (ALLOW_SYSTEM_PACKAGES=0; install_tool curl-fixture); then
+  echo 'allowed system package installation by default' >&2
+  exit 1
+fi
+ALLOW_SYSTEM_PACKAGES=1 install_tool curl-fixture
+
+mkdir -p "$HOME/.codex" "$HOME/.local/bin"
+printf '%s\n' '#!/bin/bash' 'printf "%s\n" "$@" >> "$HOME/restic.log"' > "$HOME/.local/bin/restic"
+chmod +x "$HOME/.local/bin/restic"
+export PATH="$HOME/.local/bin:$PATH"
+export RESTIC_PASSWORD_FILE="$work/password" RESTIC_LOCAL_REPO="$work/restic"
+bash "$AH_ROOT/bin/agent-backup"
+test ! -e "$HOME/restic.log"
+printf '%s\n' "$work/template" > "$work/backup-paths"
+BACKUP_PATHS_FILE="$work/backup-paths" bash "$AH_ROOT/bin/agent-backup"
+grep -Fxq "$work/template" "$HOME/restic.log"
+if grep -Fxq "$HOME/.codex" "$HOME/restic.log"; then
+  echo 'included authenticated state in selected-path backup' >&2
+  exit 1
+fi
+BACKUP_INCLUDE_AGENT_STATE=1 bash "$AH_ROOT/bin/agent-backup"
+grep -Fxq "$HOME/.codex" "$HOME/restic.log"
+
+bash "$AH_ROOT/setup.sh" --only configs >/dev/null
+grep -Fxq 'approval_policy = "on-request"' "$HOME/.codex/config.toml"
+grep -Fxq 'sandbox_mode = "workspace-write"' "$HOME/.codex/config.toml"
+jq -e 'has("permissions") or has("remoteControlAtStartup") or has("crossSessionInbound") | not' "$HOME/.claude/settings.json" >/dev/null
+jq -e '.toolPermission == null and .permissions == null and .trustedWorkspaces == null' "$HOME/.gemini/antigravity-cli/settings.json" >/dev/null
+jq -e '.permission == "ask"' "$HOME/.config/opencode/opencode.json" >/dev/null
+printf '%s\n' '{"permission":"deny","custom":true}' > "$HOME/.config/opencode/opencode.json"
+bash "$AH_ROOT/setup.sh" --only configs >/dev/null
+jq -e '.permission == "deny" and .custom == true' "$HOME/.config/opencode/opencode.json" >/dev/null
+FIXTURE
+then
+  err "checkout, installer, backup or secret-file fixture failed"
+fi
+rm -rf "$safe_root"
+[ "$fail" -eq "$b" ] && pass "checkouts, installer environment, backups and secret modes behave safely"
+
 if [ "$fail" -gt 0 ]; then
   echo "FAILED with $fail error(s)" >&2
   exit 1

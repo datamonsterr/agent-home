@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # agent-home bootstrap: install the coding-agent toolchain and restore its config.
-# Usage: ./setup.sh [--dry-run] [--only a,b] [--skip a,b] [--force] [--list]
+# Usage: ./setup.sh [--dry-run] [--only a,b] [--skip a,b] [--force] [--allow-system-packages] [--list]
 set -euo pipefail
 
 AH_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -14,10 +14,12 @@ usage() {
   cat <<EOF
 Usage: ./setup.sh [options]
 
-  --dry-run         Print every action; change nothing.
+  --dry-run         Preview setup actions without applying them.
   --only a,b        Run only these components (may include optional ones).
   --skip a,b        Skip these components.
   --force           Overwrite tool-managed files (e.g. ~/.codex/config.toml) after backing them up.
+  --allow-system-packages
+                    Allow sudo for required distro packages.
   --list            List components and exit.
   -h, --help        This help.
 
@@ -25,15 +27,16 @@ Default components: ${DEFAULT_COMPONENTS[*]}
 Optional (only via --only): ${OPTIONAL_COMPONENTS[*]}
 
 Secrets are read from ./.env (see .env.example) or the environment.
-Existing files are never overwritten without a *.agent-home-bak.<timestamp> backup.
+Managed config files may be merged, backed up, or written to a .agent-home sidecar.
 EOF
 }
 
-DRY_RUN=0 FORCE=0 ONLY='' SKIP=''
+DRY_RUN=0 FORCE=0 ALLOW_SYSTEM_PACKAGES=0 ONLY='' SKIP=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
     --force) FORCE=1 ;;
+    --allow-system-packages) ALLOW_SYSTEM_PACKAGES=1 ;;
     --only) ONLY=${2:?--only needs a value}; shift ;;
     --only=*) ONLY=${1#*=} ;;
     --skip) SKIP=${2:?--skip needs a value}; shift ;;
@@ -44,10 +47,11 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-export DRY_RUN FORCE
+export DRY_RUN FORCE ALLOW_SYSTEM_PACKAGES
 
 # shellcheck source=lib/common.sh
 . "$AH_ROOT/lib/common.sh"
+[ "$EUID" -ne 0 ] || [ "$DRY_RUN" = 1 ] || die 'run setup as your regular user'
 load_env
 
 in_list() { case ",$2," in *",$1,"*) return 0 ;; esac; return 1; }
@@ -63,7 +67,7 @@ else
   selected=("${DEFAULT_COMPONENTS[@]}")
 fi
 
-[ "$DRY_RUN" = 1 ] && log "dry run: nothing will be changed"
+[ "$DRY_RUN" = 1 ] && log 'dry run: previewing setup actions'
 for c in "${selected[@]}"; do
   in_list "$c" "$SKIP" && { log "skip $c"; continue; }
   log "component: $c"

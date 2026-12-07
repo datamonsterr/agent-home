@@ -5,9 +5,16 @@
 #   RESTIC_LOCAL_REPO     Local restic repository path (required).
 #   RESTIC_OFFSITE_REPO   Optional rclone offsite repository (e.g. rclone:remote:agent-backup/restic).
 #   BACKUP_MOUNTPOINT     Optional mountpoint to verify before backing up (e.g. /media/storage).
+#   BACKUP_PATHS_FILE     Optional list of absolute paths, one per line.
+#   BACKUP_INCLUDE_AGENT_STATE=1  Also include harness homes and agent state.
 #
 # restic exit 3 = snapshot made with some unreadable files: logged, not fatal.
 set -euo pipefail
+
+if [ -z "${BACKUP_PATHS_FILE:-}" ] && [ "${BACKUP_INCLUDE_AGENT_STATE:-0}" != 1 ]; then
+  echo "No backup paths selected; set BACKUP_PATHS_FILE or opt in to agent state" >&2
+  exit 0
+fi
 
 : "${RESTIC_PASSWORD_FILE:?RESTIC_PASSWORD_FILE must be set}"
 : "${RESTIC_LOCAL_REPO:?RESTIC_LOCAL_REPO must be set}"
@@ -16,31 +23,45 @@ if [ -n "${BACKUP_MOUNTPOINT:-}" ]; then
   mountpoint -q "$BACKUP_MOUNTPOINT" || { echo "Backup mountpoint $BACKUP_MOUNTPOINT not mounted, skipping" >&2; exit 1; }
 fi
 
-# Collect existing agent-state paths to back up.
 paths=()
-for p in \
-  "$HOME/.claude" \
-  "$HOME/.codex" \
-  "$HOME/.gemini" \
-  "$HOME/.config/so" \
-  "$HOME/.config/tokenimum" \
-  "$HOME/.config/otherskill" \
-  "$HOME/.config/opencode" \
-  "$HOME/.config/orca" \
-  "$HOME/.local/share/otherskill" \
-  "$HOME/.local/share/opencode" \
-  "$HOME/.local/share/tokenimum" \
-  "$HOME/.orca" \
-  "$HOME/.agents"; do
-  [ -e "$p" ] && paths+=("$p")
-done
+if [ -n "${BACKUP_PATHS_FILE:-}" ]; then
+  while IFS= read -r p || [ -n "$p" ]; do
+    case "$p" in
+      ''|\#*) ;;
+      /*) paths+=("$p") ;;
+      *) echo 'Backup paths must be absolute' >&2; exit 1 ;;
+    esac
+  done < "$BACKUP_PATHS_FILE"
+fi
 
-# Include multi-account harness homes if present (~/.codex-*, ~/.agy-*).
-shopt -s nullglob
-for p in "$HOME"/.codex-* "$HOME"/.agy-*; do
-  [ -e "$p" ] && paths+=("$p")
-done
-shopt -u nullglob
+config_home=${XDG_CONFIG_HOME:-$HOME/.config}
+data_home=${XDG_DATA_HOME:-$HOME/.local/share}
+if [ "${BACKUP_INCLUDE_AGENT_STATE:-0}" = 1 ]; then
+  # Include the agent state directories only after explicit opt-in.
+  for p in \
+    "$HOME/.claude" \
+    "$HOME/.codex" \
+    "$HOME/.gemini" \
+    "$config_home/so" \
+    "$config_home/tokenimum" \
+    "$config_home/otherskill" \
+    "$config_home/opencode" \
+    "$config_home/orca" \
+    "$data_home/otherskill" \
+    "$data_home/opencode" \
+    "$data_home/tokenimum" \
+    "$HOME/.orca" \
+    "$HOME/.agents"; do
+    [ -e "$p" ] && paths+=("$p")
+  done
+
+  # Include multi-account harness homes if present (~/.codex-*, ~/.agy-*).
+  shopt -s nullglob
+  for p in "$HOME"/.codex-* "$HOME"/.agy-*; do
+    [ -e "$p" ] && paths+=("$p")
+  done
+  shopt -u nullglob
+fi
 
 if [ "${#paths[@]}" -eq 0 ]; then
   echo "No agent-state directories found to back up" >&2
@@ -51,9 +72,9 @@ rc=0
 restic -r "$RESTIC_LOCAL_REPO" backup --one-file-system --tag agent-home --exclude-caches \
   --exclude "$HOME/.claude/remote" \
   --exclude "$HOME/.gemini/**/tmp" \
-  --exclude "$HOME/.config/so/runs" \
-  --exclude "$HOME/.config/so/cache" \
-  --exclude "$HOME/.config/so/logs" \
+  --exclude "$config_home/so/runs" \
+  --exclude "$config_home/so/cache" \
+  --exclude "$config_home/so/logs" \
   --exclude "$HOME/.orca/bots/*/qa" \
   --exclude "**/node_modules" \
   --exclude "**/target" \

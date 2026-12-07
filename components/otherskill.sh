@@ -7,5 +7,5 @@ main() {
   place_otherskill_config "$AH_ROOT/config/otherskill/otherskill.config.json.tmpl" "$XDG_CONFIG_HOME/otherskill/otherskill.config.json" 0600
   local key_args=()
   [ -n "${OPENROUTER_API_KEY:-}" ] && key_args=(--key-env OPENROUTER_API_KEY)
-  run bun "$dir/otherskill.ts" setup --non-interactive --agents claude,codex,antigravity,opencode --scope global "${key_args[@]}"
+  OPENROUTER_API_KEY="${OPENROUTER_API_KEY:-}" run bun "$dir/otherskill.ts" setup --non-interactive --agents claude,codex,antigravity,opencode --scope global "${key_args[@]}"
 }

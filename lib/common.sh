@@ -49,14 +49,14 @@ run() {
 # run_sh 'shell string': same as run, for pipelines (curl | sh).
 run_sh() {
   if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] %s\n' "$(redact "$1")"; return 0; fi
-  bash -c "$1"
+  bash -o pipefail -c "$1"
 }
 
 # backup PATH: move an existing file/link aside with a timestamped suffix.
 backup() {
   local p=$1
   [ -e "$p" ] || [ -L "$p" ] || return 0
-  run mv "$p" "$p.agent-home-bak.$AH_STAMP"
+  run mv --backup=numbered --no-target-directory -- "$p" "$p.agent-home-bak.$AH_STAMP"
   warn "backed up $p -> $p.agent-home-bak.$AH_STAMP"
 }
 
@@ -76,10 +76,13 @@ place_link() {
 AH_TEMPLATE_VARS='${HOME} ${AH_BIN_DIR} ${AH_SRC_DIR} ${XDG_CONFIG_HOME} ${XDG_DATA_HOME} ${OPENROUTER_API_KEY} ${CONTEXT7_API_KEY} ${ZAI_API_KEY} ${TYPESAFE_API_KEY} ${OXIONAI_API_KEY} ${HF_TOKEN} ${CLOUDFLARE_ACCOUNT_ID} ${CLOUDFLARE_API_TOKEN} ${RESTIC_PASSWORD_FILE} ${RESTIC_LOCAL_REPO} ${RESTIC_OFFSITE_REPO}'
 
 # render TEMPLATE: print the template with allowed ${VARS} substituted.
-render() {
+render() (
   have envsubst || die "envsubst not found (install gettext)"
+  local vars
+  read -ra vars <<< "${AH_TEMPLATE_VARS//[\$\{\}]/}"
+  export "${vars[@]}"
   envsubst "$AH_TEMPLATE_VARS" <"$1"
-}
+)
 
 # place_file SRC DEST [MODE]: copy (rendering *.tmpl) to DEST.
 # Same content -> no-op. Different content -> backup, then write.
@@ -109,7 +112,7 @@ place_once() {
   case "$src" in *.tmpl) render "$src" >"$tmp" ;; *) cat "$src" >"$tmp" ;; esac
   if cmp -s "$tmp" "$dest"; then rm -f "$tmp"; ok "unchanged $dest"; return 0; fi
   if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] keep %s, write %s.agent-home for manual merge\n' "$dest" "$dest"; rm -f "$tmp"; return 0; fi
-  install -m "$mode" "$tmp" "$dest.agent-home"; rm -f "$tmp"
+  place_file "$tmp" "$dest.agent-home" "$mode"; rm -f "$tmp"
   warn "$dest exists and differs; wrote $dest.agent-home (merge by hand or rerun with --force)"
 }
 
@@ -139,40 +142,46 @@ place_otherskill_config() {
 # scalars/objects). For `hooks.<event>` arrays, entries are unioned so hooks
 # added by other installers (Orca, tokenimum, OtherSkill) survive.
 merge_json() {
-  local src=$1 dest=$2 tmp new
+  local src=$1 dest=$2 preserve=${3:-} tmp new
   have jq || die "jq not found"
   tmp=$(mktemp); new=$(mktemp)
   case "$src" in *.tmpl) render "$src" >"$tmp" ;; *) cat "$src" >"$tmp" ;; esac
   if [ ! -f "$dest" ]; then cp "$tmp" "$new"; else
-    jq -s '
+    jq -s --arg preserve "$preserve" '
       .[0] as $old | .[1] as $tpl
       | ($old * $tpl)
       | if ($old.hooks // null) != null and ($tpl.hooks // null) != null then
           .hooks = (( ($old.hooks | keys) + ($tpl.hooks | keys) | unique
                      | map({ (.): ((($old.hooks[.] // []) + ($tpl.hooks[.] // [])) | unique) }) | add ) // {})
-        else . end' "$dest" "$tmp" >"$new"
+        else . end
+      | if ($old | has($preserve)) and ($preserve != "") then .[$preserve] = $old[$preserve] else . end' "$dest" "$tmp" >"$new"
   fi
   rm -f "$tmp"
   if [ -f "$dest" ] && jq -e --slurpfile a "$new" '. == $a[0]' "$dest" >/dev/null 2>&1; then rm -f "$new"; ok "unchanged $dest"; return 0; fi
   if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] merge into %s\n' "$dest"; rm -f "$new"; return 0; fi
   mkdir -p "$(dirname "$dest")"
-  [ -f "$dest" ] && run cp -p "$dest" "$dest.agent-home-bak.$AH_STAMP"
+  [ -f "$dest" ] && run cp -p --backup=numbered --no-target-directory -- "$dest" "$dest.agent-home-bak.$AH_STAMP"
   install -m 0600 "$new" "$dest"; rm -f "$new"
   ok "merged $dest"
 }
 
-# git_checkout URL DIR REF: clone or fast-forward DIR to REF (tag, branch or sha).
+# git_checkout URL DIR REF: check out the requested tag, branch or SHA from URL.
 git_checkout() {
   local url=$1 dir=$2 ref=$3
-  if [ -d "$dir/.git" ]; then
-    run git -C "$dir" fetch --tags --quiet origin
+  if [ -e "$dir/.git" ]; then
+    if [ "$DRY_RUN" != 1 ]; then
+      local origin status
+      origin=$(git -C "$dir" config --local --get-all remote.origin.url) || die "$dir has no configured origin"
+      [ "$origin" = "$url" ] || die "$dir has a different origin; choose a clean source directory"
+      status=$(git -C "$dir" status --porcelain) || die "cannot inspect $dir"
+      [ -z "$status" ] || die "$dir has local changes; use a clean source checkout"
+    fi
   else
-    run git clone --quiet "$url" "$dir"
+    run git init --quiet -- "$dir" || return
+    run git -C "$dir" remote add -- origin "$url" || return
   fi
-  if [ "$DRY_RUN" != 1 ] && [ -n "$(git -C "$dir" status --porcelain 2>/dev/null)" ]; then
-    warn "$dir has local changes; leaving it at its current commit"; return 0
-  fi
-  run git -C "$dir" -c advice.detachedHead=false checkout --quiet "$ref"
+  run git -C "$dir" fetch --quiet --no-tags -- origin "$ref" || return
+  run git -C "$dir" checkout --quiet --detach FETCH_HEAD
 }
 
 # tool_field NAME FIELD: read a field of manifest/tools.json.
@@ -200,6 +209,10 @@ install_tool() {
   cmd=$(tool_field "$name" install)
   if is_arch && [ -n "$(tool_field "$name" arch)" ]; then cmd=$(tool_field "$name" arch); fi
   [ "$cmd" = builtin ] && die "install_tool: $name is installed by its component"
+  if [[ "$cmd" == sudo\ * ]] && [ "${ALLOW_SYSTEM_PACKAGES:-0}" != 1 ]; then
+    [ "$DRY_RUN" = 1 ] || die "install $name manually or rerun with --allow-system-packages"
+    warn "installing $name requires --allow-system-packages"
+  fi
   log "install $name ${pin:+($pin)}"
   run_sh "$cmd"
 }
@@ -213,18 +226,27 @@ systemd_user_enable() {
   run systemctl --user enable --now "$1"
 }
 
-# load .env (KEY=VALUE lines) if present, without overriding the environment.
+# Read supported .env settings without passing provider credentials to child processes.
 load_env() {
   local f=${1:-$AH_ROOT/.env} line k val
+  local secrets
+  read -ra secrets <<< "$AH_SECRET_VARS"
+  export -n "${secrets[@]}"
   [ -f "$f" ] || return 0
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in ''|'#'*) continue ;; esac
+    [[ "$line" == *=* ]] || die 'expected KEY=VALUE in .env'
     k=${line%%=*}
+    case " $AH_SECRET_VARS TTS_SERVER_REPO TTS_SERVER_REF RESTIC_PASSWORD_FILE RESTIC_LOCAL_REPO RESTIC_OFFSITE_REPO BACKUP_MOUNTPOINT BACKUP_PATHS_FILE BACKUP_INCLUDE_AGENT_STATE " in
+      *" $k "*) ;;
+      *) die 'unsupported variable in .env (see .env.example)' ;;
+    esac
+    [[ "$k" =~ ^[A-Z_][A-Z0-9_]*$ ]] || die 'invalid variable name in .env'
     [ -n "${!k+x}" ] && continue
     val=${line#*=}
     # shellcheck disable=SC2088
     case "$val" in '~/'*) val="$HOME/${val#\~/}" ;; esac
-    export "$k=$val"
+    printf -v "$k" '%s' "$val"
   done <"$f"
 }
 
@@ -247,7 +269,11 @@ write_secret_env() {
   if [ -z "$body" ]; then warn "none of $* set; skipping $f"; return 0; fi
   if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] write %s (0600) with %s\n' "$f" "$*"; return 0; fi
   mkdir -p "$(dirname "$f")"
-  if [ -f "$f" ] && [ "$(cat "$f")"$'\n' = "$body" ]; then ok "unchanged $f"; return 0; fi
+  if [ ! -L "$f" ] && [ -f "$f" ] && [ "$(cat "$f")"$'\n' = "$body" ]; then
+    chmod 0600 -- "$f"
+    ok "unchanged $f"
+    return 0
+  fi
   backup "$f"
   ( umask 077; printf '%s' "$body" >"$f" )
   ok "wrote $f"

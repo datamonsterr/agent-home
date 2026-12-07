@@ -11,7 +11,7 @@ main() {
   # Codex
   place_once "$c/codex/config.toml.tmpl" "$HOME/.codex/config.toml"
   # OpenCode (provider keys use OpenCode's own {env:VAR} syntax, resolved at runtime)
-  merge_json "$c/opencode/opencode.json" "$XDG_CONFIG_HOME/opencode/opencode.json"
+  merge_json "$c/opencode/opencode.json" "$XDG_CONFIG_HOME/opencode/opencode.json" permission
   merge_json "$c/opencode/cli.json" "$XDG_CONFIG_HOME/opencode/cli.json"
   local f
   for f in "$c"/opencode/agents/*.md "$c"/opencode/commands/*.md; do
