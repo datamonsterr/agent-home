@@ -138,11 +138,70 @@ EOF
     || fail 'explicit Colab rerun reinstalled an existing plugin'
 }
 
-if [ "$#" -eq 0 ]; then set -- tokenimum tokenimum_install skip symlink colab; fi
+dry_run_probes() {
+  local tool
+  for tool in opencode orca-ide node ldd; do
+    cat >"$fixture/bin/$tool" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$0" >>"$HOME/version-probe.log"
+printf 'version 2.4.4\n'
+EOF
+    chmod +x "$fixture/bin/$tool"
+  done
+
+  setup --dry-run --only prereqs,agents,orca || fail 'preview failed with version-command fixtures on PATH'
+  [ ! -e "$fixture/home/version-probe.log" ] || fail 'preview executed a version command that wrote to HOME'
+  grep -Fq 'install opencode' "$fixture/setup.log" || fail 'preview omitted the OpenCode install plan'
+}
+
+tokimi_copilot() {
+  local root="$fixture/home/.copilot"
+  mkdir -p "$fixture/home/dev/tokimi/.git"
+  cat >"$fixture/bin/git" <<'EOF'
+#!/bin/bash
+if [ "$3" = config ]; then printf 'https://github.com/datamonsterr/tokimi.git\n'; fi
+EOF
+  cat >"$fixture/bin/node" <<'EOF'
+#!/bin/bash
+set -eu
+root=$HOME/.copilot
+case "$2" in
+  --update) [ -f "$root/hooks/tokimi.json" ] || exit 0 ;;
+  --only) [ "$3" = copilot-cli ] && command -v copilot >/dev/null && printf 'install\n' >>"$HOME/copilot-install.log" ;;
+  *) exit 2 ;;
+esac
+mkdir -p "$root/hooks" "$root/tokimi-hooks"
+touch "$root/hooks/tokimi.json" "$root/tokimi-hooks/tokimi-compress-output.js"
+if ! grep -Fq '<!-- tokimi-begin -->' "$root/copilot-instructions.md" 2>/dev/null; then
+  printf '\n<!-- tokimi-begin -->\nFixture Tokimi rules\n<!-- tokimi-end -->\n' >>"$root/copilot-instructions.md"
+fi
+EOF
+  printf '#!/bin/bash\nexit 0\n' >"$fixture/bin/copilot"
+  chmod +x "$fixture/bin/"*
+
+  setup --only tokimi || fail 'fresh Tokimi setup failed'
+  [ -f "$root/hooks/tokimi.json" ] && [ -f "$root/tokimi-hooks/tokimi-compress-output.js" ] \
+    || fail 'fresh Tokimi setup did not install the Copilot hook and compressor'
+
+  rm -rf -- "$root"
+  mkdir -p "$root/hooks"
+  printf 'Existing user instructions\n' >"$root/copilot-instructions.md"
+  printf '{"fixture":"orca"}\n' >"$root/hooks/orca.json"
+  cp "$root/hooks/orca.json" "$fixture/orca-before.json"
+  setup --only tokimi || fail 'Tokimi setup failed with an existing Copilot configuration'
+  setup --only tokimi || fail 'Tokimi rerun failed'
+  cmp -s "$root/hooks/orca.json" "$fixture/orca-before.json" || fail 'Tokimi changed the existing Orca hook'
+  grep -Fxq 'Existing user instructions' "$root/copilot-instructions.md" || fail 'Tokimi removed existing instructions'
+  [ "$(grep -Fxc '<!-- tokimi-begin -->' "$root/copilot-instructions.md")" = 1 ] \
+    || fail 'Tokimi rules were missing or duplicated on rerun'
+  [ "$(wc -l < "$fixture/home/copilot-install.log")" = 2 ] || fail 'Tokimi reran the first-install mode'
+}
+
+if [ "$#" -eq 0 ]; then set -- tokenimum tokenimum_install skip symlink colab dry_run_probes tokimi_copilot; fi
 for test_case in "$@"; do
   reset_fixture
   case "$test_case" in
-    tokenimum|tokenimum_install|skip|symlink|colab) "$test_case" ;;
+    tokenimum|tokenimum_install|skip|symlink|colab|dry_run_probes|tokimi_copilot) "$test_case" ;;
     *) fail "unknown fixture: $test_case" ;;
   esac
   printf 'PASS: %s\n' "$test_case"

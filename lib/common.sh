@@ -207,8 +207,9 @@ git_checkout() {
 # tool_field NAME FIELD: read a field of manifest/tools.json.
 tool_field() { jq -r --arg n "$1" --arg f "$2" '.tools[] | select(.name==$n) | .[$f] // empty' "$AH_ROOT/manifest/tools.json"; }
 
-# at_pinned_version NAME: return 0 when `check` output contains the pinned version.
+# at_pinned_version NAME: return 0 when a real setup finds the pinned version.
 at_pinned_version() {
+  [ "$DRY_RUN" != 1 ] || return 1
   local name=$1 pin cmd out
   pin=$(tool_field "$name" version); cmd=$(tool_field "$name" check)
   [ -n "$cmd" ] && [ -n "$pin" ] || return 1
@@ -220,6 +221,10 @@ at_pinned_version() {
 is_arch() { [ -f /etc/arch-release ]; }
 
 linux_libc() {
+  if [ "$DRY_RUN" = 1 ]; then
+    if compgen -G '/lib/ld-musl-*.so.1' >/dev/null; then printf '%s\n' musl; else printf '%s\n' gnu; fi
+    return
+  fi
   case "$(ldd --version 2>&1 || true)" in
     *musl*) printf '%s\n' musl ;;
     *) printf '%s\n' gnu ;;
@@ -231,7 +236,7 @@ linux_libc() {
 install_tool() {
   local name=$1 pin check cmd
   pin=$(tool_field "$name" version); check=$(tool_field "$name" check)
-  if [ -z "$pin" ] && bash -c "$check" >/dev/null 2>&1; then ok "$name present"; return 0; fi
+  if [ "$DRY_RUN" != 1 ] && [ -z "$pin" ] && bash -c "$check" >/dev/null 2>&1; then ok "$name present"; return 0; fi
   at_pinned_version "$name" && return 0
   cmd=$(tool_field "$name" install)
   if is_arch && [ -n "$(tool_field "$name" arch)" ]; then cmd=$(tool_field "$name" arch); fi

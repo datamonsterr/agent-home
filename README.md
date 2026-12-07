@@ -15,7 +15,7 @@ cd agent-home
 ./setup.sh --dry-run --skip tokimi
 ```
 
-Run setup as your regular user. It writes to your home directory and uses upstream packages and installers. Review the preview and [tool manifest](manifest/tools.json) first. For a smaller install, use `--only` and include any prerequisites you need. You can preinstall a tool yourself before running setup.
+Run setup as your regular user. It writes to your home directory and uses upstream packages and installers. The preview lists candidate installs without running tool version checks. Review it and the [tool manifest](manifest/tools.json) first. For a smaller install, use `--only` and include any prerequisites you need. You can preinstall a tool yourself before running setup.
 
 ```sh
 ./setup.sh --only prereqs,agents
@@ -35,7 +35,7 @@ Setup merges some settings and backs up managed files it replaces. It preserves 
 - Sign in with `claude`, `codex login`, `agy`, or `opencode auth login` for the CLIs you use. Use `so account list` and `so account login <name>` for SO accounts.
 - Start `orca-ide` and sign in. Create bot folders in Orca before running `./setup.sh --only orca-bots`. See the [Orca guide](docs/orca.md) for bots, automations, and project hooks.
 - Run `./setup.sh --only orca-colab` to add the Colab extension after installing Orca. Approve its fingerprint in Orca if prompted.
-- tokimi requires access to a private repo. Keep `--skip tokimi` if you lack access. The separate GPU TTS service (`--only tts`) requires a compatible `TTS_SERVER_REPO` and a GPU. Use `TTS_SERVER_REF` to select a specific source revision.
+- tokimi requires access to a private repo. Keep `--skip tokimi` if you lack access. `--only tokimi` also installs Tokimi's hook for a Copilot CLI on PATH, alongside existing Copilot instructions and Orca hooks. The separate GPU TTS service (`--only tts`) requires a compatible `TTS_SERVER_REPO` and a GPU. Use `TTS_SERVER_REF` to select a specific source revision.
 - Install OtherSkill before running `--only skills`. The [skill catalog](skills/manifest.json) distinguishes bundled skills from upstream skills fetched at pinned revisions. Remotion's skill is fetched under its upstream terms.
 - `--only backup` installs a restic timer. Set `RESTIC_PASSWORD_FILE` and `RESTIC_LOCAL_REPO`, and initialize the repository with `restic init`. Use `BACKUP_PATHS_FILE` for a list of absolute paths to include. Set `BACKUP_INCLUDE_AGENT_STATE=1` to also include harness homes, which may contain credentials and chats. Choose a scope before enabling the timer, including on upgrades. For an offsite copy, configure rclone and set `RESTIC_OFFSITE_REPO`.
 
