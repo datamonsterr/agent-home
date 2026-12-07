@@ -1,0 +1,101 @@
+{
+  "file": "RQM-<CODE>.xlsx",
+  "nav": ["0_Bat_dau", "1_Yeu_cau", "2_QnA", "3_Thay_doi", "Danh_muc"],
+  "sheets": [
+    {
+      "name": "0_Bat_dau", "kind": "start",
+      "title": "RQM <CODE> · <Tên sản phẩm / dự án>",
+      "note": "Sổ quản lý yêu cầu: nguồn duy nhất cho job, yêu cầu, câu hỏi mở và quyết định. PRD, ticket và nghiệm thu đều lấy từ đây.",
+      "status": [["Trạng thái", "Nháp"], ["Owner (PO)", "<tên>"], ["Cập nhật", "<dd/mm/yyyy>"]],
+      "steps": [
+        ["Bước 1 · Ghi yêu cầu", "Mỗi dòng một job hoặc yêu cầu, viết dạng job story. Ghi nguồn (ai nói, bằng chứng gì).", "1_Yeu_cau"],
+        ["Bước 2 · Hỏi cho rõ", "Mỗi điểm chưa rõ là một dòng QnA gắn mã yêu cầu, có người trả lời và hạn.", "2_QnA"],
+        ["Bước 3 · Chốt", "Yêu cầu chỉ sang 'Đã chốt' khi có tiêu chí chấp nhận và không còn câu hỏi mở (cột tự đếm).", "1_Yeu_cau"],
+        ["Bước 4 · Ghi thay đổi", "Đổi phạm vi, ưu tiên hay tiêu chí sau khi đã chốt thì ghi một dòng: gì, vì sao, ai quyết.", "3_Thay_doi"]
+      ],
+      "kpis": [
+        ["Tổng yêu cầu", "=COUNTA('1_Yeu_cau'!A5:A1000)"],
+        ["P0 chưa chốt", "=COUNTIFS('1_Yeu_cau'!G5:G1000,\"P0\",'1_Yeu_cau'!H5:H1000,\"Mới\")+COUNTIFS('1_Yeu_cau'!G5:G1000,\"P0\",'1_Yeu_cau'!H5:H1000,\"Đang làm rõ\")"],
+        ["Đã chốt / trong PRD / đang làm", "=COUNTIF('1_Yeu_cau'!H5:H1000,\"Đã chốt\")+COUNTIF('1_Yeu_cau'!H5:H1000,\"Trong PRD\")+COUNTIF('1_Yeu_cau'!H5:H1000,\"Đang làm\")"],
+        ["Đã nghiệm thu", "=COUNTIF('1_Yeu_cau'!H5:H1000,\"Đã nghiệm thu\")"],
+        ["Câu hỏi còn mở", "=COUNTIF('2_QnA'!F5:F1000,\"Mở\")+COUNTIF('2_QnA'!F5:F1000,\"Đã hỏi\")"],
+        ["Câu hỏi quá hạn", "=COUNTIF('2_QnA'!I5:I1000,\"Quá hạn\")"]
+      ]
+    },
+    {
+      "name": "1_Yeu_cau", "title": "1. Yêu cầu (job & requirement)", "tab": "BLUE", "freezeCols": 2,
+      "note": "Một dòng = một job hoặc yêu cầu kiểm chứng được. Mã không đổi khi đã dùng trong PRD hoặc ticket. 'Câu hỏi mở' tự đếm từ 2_QnA.",
+      "bands": [["id", "role", "Định danh"], ["story", "milestone", "Nội dung & ưu tiên"], ["source", "openq", "Căn cứ & điều kiện chốt"], ["issue", "note", "Theo dõi"]],
+      "columns": [
+        { "key": "id", "header": "Mã", "width": 11, "required": true, "help": "REQ-001… hoặc J-<CODE>-01. Không tái dùng mã đã bỏ." },
+        { "key": "prd", "header": "Nhóm / PRD", "width": 13, "help": "Mã PRD hoặc epic chứa yêu cầu này." },
+        { "key": "epic", "header": "Epic", "width": 16 },
+        { "key": "role", "header": "Vai trò", "width": 14, "help": "Ai có job này (người dùng, vận hành, đối tác…)." },
+        { "key": "story", "header": "Job / user story", "width": 46, "required": true, "help": "Khi <tình huống>, tôi muốn <việc>, để <kết quả>. Hoặc: Là <vai trò>, tôi cần… để…" },
+        { "key": "type", "header": "Loại", "width": 10, "kind": "list", "list": "Loai" },
+        { "key": "prio", "header": "Ưu tiên", "width": 9, "kind": "list", "list": "Uu_tien", "center": true },
+        { "key": "status", "header": "Trạng thái", "width": 14, "kind": "list", "list": "Trang_thai" },
+        { "key": "milestone", "header": "Mốc", "width": 8, "kind": "list", "list": "Moc", "center": true },
+        { "key": "source", "header": "Nguồn / bằng chứng", "width": 26, "help": "Ai yêu cầu, dữ liệu, phỏng vấn, thể lệ… Ghi [F] sự thật có nguồn, [A] giả định." },
+        { "key": "ac", "header": "Tiêu chí chấp nhận (Given/When/Then)", "width": 44 },
+        { "key": "openq", "header": "Câu hỏi mở", "width": 9, "kind": "auto", "center": true,
+          "formula": "=IF(A{r}=\"\",\"\",COUNTIFS('2_QnA'!$B$5:$B$1000,A{r},'2_QnA'!$F$5:$F$1000,\"Mở\")+COUNTIFS('2_QnA'!$B$5:$B$1000,A{r},'2_QnA'!$F$5:$F$1000,\"Đã hỏi\"))" },
+        { "key": "issue", "header": "Issue / ticket", "width": 18, "help": "Link GitHub issue, Jira key…" },
+        { "key": "owner", "header": "Owner", "width": 12 },
+        { "key": "updated", "header": "Cập nhật", "width": 11, "kind": "date", "numFmt": "dd/mm/yyyy" },
+        { "key": "note", "header": "Ghi chú", "width": 24 }
+      ],
+      "rows": [
+        { "id": "REQ-001", "prd": "PRD-<CODE>", "epic": "<Epic 1>", "role": "<Vai trò>", "story": "Ví dụ: Khi <tình huống>, tôi muốn <việc>, để <kết quả>.", "type": "FR", "prio": "P0", "status": "Đang làm rõ", "milestone": "M0", "source": "[A] <giả định cần xác nhận>", "ac": "Given <bối cảnh>, When <hành động>, Then <kết quả đo được>.", "owner": "PO" },
+        { "id": "REQ-002", "prd": "PRD-<CODE>", "epic": "<Epic 1>", "role": "<Vai trò>", "story": "Ví dụ NFR: Thời gian phản hồi màn chính ≤ <NGUONG_A> giây ở p95.", "type": "NFR", "prio": "P1", "status": "Mới", "milestone": "M1", "source": "[F] <nguồn>", "owner": "PO" }
+      ],
+      "blankRows": 60
+    },
+    {
+      "name": "2_QnA", "title": "2. Câu hỏi mở & quyết định", "tab": "YELLOW", "freezeCols": 3,
+      "note": "Một dòng = một câu hỏi cần người khác trả lời hoặc quyết định. Ghi luôn 'Nếu câu trả lời là không' để biết câu hỏi chặn cái gì. 'Quá hạn' tự tính từ Hạn và TODAY().",
+      "columns": [
+        { "key": "id", "header": "Mã Q", "width": 9, "required": true },
+        { "key": "req", "header": "Mã yêu cầu", "width": 11 },
+        { "key": "go", "header": "Đến yêu cầu", "width": 11, "kind": "link",
+          "formula": "=IF(B{r}=\"\",\"\",IFERROR(HYPERLINK(\"#'1_Yeu_cau'!A\"&MATCH(B{r},'1_Yeu_cau'!$A:$A,0),\"↗ \"&B{r}),\"không thấy\"))" },
+        { "key": "q", "header": "Câu hỏi", "width": 44, "required": true },
+        { "key": "due", "header": "Hạn", "width": 11, "kind": "date", "numFmt": "dd/mm/yyyy" },
+        { "key": "status", "header": "Trạng thái", "width": 12, "kind": "list", "list": "Trang_thai_Q" },
+        { "key": "who", "header": "Ai trả lời", "width": 14 },
+        { "key": "ifno", "header": "Nếu câu trả lời là “không”", "width": 30, "help": "Ảnh hưởng tới phạm vi, mốc hoặc yêu cầu nào." },
+        { "key": "late", "header": "Quá hạn", "width": 9, "kind": "auto", "center": true, "flags": { "Quá hạn": "RED" },
+          "formula": "=IF(OR(E{r}=\"\",F{r}=\"Đã chốt\",F{r}=\"Đã trả lời\",F{r}=\"Bỏ\"),\"\",IF(E{r}<TODAY(),\"Quá hạn\",\"\"))" },
+        { "key": "answer", "header": "Trả lời / quyết định", "width": 40 },
+        { "key": "date", "header": "Ngày chốt", "width": 11, "kind": "date", "numFmt": "dd/mm/yyyy" }
+      ],
+      "rows": [
+        { "id": "Q-01", "req": "REQ-001", "q": "Ví dụ: <điều cần chốt> là gì?", "status": "Mở", "who": "<người/đội>", "ifno": "<REQ-001 dời sang M1 / đổi phương án>" }
+      ],
+      "blankRows": 40
+    },
+    {
+      "name": "3_Thay_doi", "title": "3. Nhật ký thay đổi", "tab": "GREY", "freezeCols": 1,
+      "note": "Ghi mọi thay đổi sau khi yêu cầu đã chốt: phạm vi, ưu tiên, tiêu chí, mốc. Đây là căn cứ khi nghiệm thu.",
+      "columns": [
+        { "key": "date", "header": "Ngày", "width": 11, "kind": "date", "numFmt": "dd/mm/yyyy" },
+        { "key": "req", "header": "Mã yêu cầu", "width": 11 },
+        { "key": "what", "header": "Thay đổi gì", "width": 40 },
+        { "key": "why", "header": "Vì sao", "width": 34 },
+        { "key": "who", "header": "Ai quyết", "width": 14 },
+        { "key": "impact", "header": "Ảnh hưởng (PRD, ticket, mốc)", "width": 30 }
+      ],
+      "blankRows": 30
+    },
+    {
+      "name": "Danh_muc", "kind": "lists", "title": "Danh mục giá trị chọn",
+      "lists": {
+        "Loai": [["FR", "BLUE"], ["NFR", "PURPLE"], ["Data", "TEAL"], ["Ops", "ORANGE"], ["Pháp lý", "GREY"]],
+        "Uu_tien": [["P0", "RED"], ["P1", "YELLOW"], ["P2", "BLUE"], ["Sau MVP", "GREY"]],
+        "Trang_thai": [["Mới", "BLUE"], ["Đang làm rõ", "YELLOW"], ["Đã chốt", "TEAL"], ["Trong PRD", "PURPLE"], ["Đang làm", "ORANGE"], ["Đã nghiệm thu", "GREEN"], ["Hoãn", "GREY"], ["Bỏ", "GREY"]],
+        "Moc": ["M0", "M1", "M2", "M3", "Phase 2"],
+        "Trang_thai_Q": [["Mở", "YELLOW"], ["Đã hỏi", "BLUE"], ["Đã trả lời", "TEAL"], ["Đã chốt", "GREEN"], ["Bỏ", "GREY"]]
+      }
+    }
+  ]
+}

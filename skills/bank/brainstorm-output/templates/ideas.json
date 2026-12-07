@@ -1,0 +1,67 @@
+{
+  "file": "Brainstorm-<chu-de>.xlsx",
+  "nav": ["0_Bat_dau", "1_Y_tuong", "2_Thu_nghiem", "Danh_muc"],
+  "sheets": [
+    {
+      "name": "0_Bat_dau", "kind": "start",
+      "title": "Brainstorm · <Chủ đề>",
+      "note": "Câu hỏi brainstorm: <Làm thế nào để … cho … mà không …?>",
+      "status": [["Câu hỏi", "<How might we …>"], ["Người tham gia", "<...>"], ["Ngày", "<dd/mm/yyyy>"], ["Quyết định cần ra", "<chọn 1–3 ý tưởng để thử>"]],
+      "steps": [
+        ["Bước 1 · Mở rộng", "Ghi mọi ý tưởng, mỗi dòng một ý, chưa chấm.", "1_Y_tuong"],
+        ["Bước 2 · Chấm ICE", "Impact, Confidence, Ease thang 1–10. Điểm ICE và hạng tự tính.", "1_Y_tuong"],
+        ["Bước 3 · Chọn", "Gắn quyết định: Làm tiếp / Thử nghiệm / Gác lại / Bỏ.", "1_Y_tuong"],
+        ["Bước 4 · Thử rẻ", "Ý tưởng 'Thử nghiệm' có giả định rủi ro nhất và một phép thử rẻ, có ngưỡng thành công.", "2_Thu_nghiem"]
+      ],
+      "kpis": [
+        ["Số ý tưởng", "=COUNTA('1_Y_tuong'!C5:C500)"],
+        ["Đã chấm", "=COUNT('1_Y_tuong'!I5:I500)"],
+        ["Làm tiếp / thử nghiệm", "=COUNTIF('1_Y_tuong'!K5:K500,\"Làm tiếp\")+COUNTIF('1_Y_tuong'!K5:K500,\"Thử nghiệm\")"],
+        ["Phép thử đã có kết quả", "=COUNTIF('2_Thu_nghiem'!H5:H500,\"Đạt\")+COUNTIF('2_Thu_nghiem'!H5:H500,\"Không đạt\")"]
+      ]
+    },
+    {
+      "name": "1_Y_tuong", "title": "1. Ý tưởng & chấm điểm ICE", "tab": "BLUE", "freezeCols": 3,
+      "bands": [["id", "value", "Ý tưởng"], ["i", "rank", "Chấm điểm (1–10)"], ["decision", "note", "Quyết định"]],
+      "columns": [
+        { "key": "id", "header": "Mã", "width": 8 },
+        { "key": "problem", "header": "Vấn đề / cơ hội", "width": 26 },
+        { "key": "idea", "header": "Ý tưởng", "width": 40, "required": true },
+        { "key": "who", "header": "Cho ai", "width": 16 },
+        { "key": "value", "header": "Họ được gì", "width": 26 },
+        { "key": "i", "header": "Impact", "width": 8, "kind": "list", "list": "Diem", "center": true },
+        { "key": "c", "header": "Confidence", "width": 10, "kind": "list", "list": "Diem", "center": true },
+        { "key": "e", "header": "Ease", "width": 8, "kind": "list", "list": "Diem", "center": true },
+        { "key": "ice", "header": "ICE", "width": 8, "kind": "auto", "center": true, "formula": "=IF(COUNT(F{r}:H{r})=3,F{r}*G{r}*H{r},\"\")" },
+        { "key": "rank", "header": "Hạng", "width": 7, "kind": "auto", "center": true, "formula": "=IF(I{r}=\"\",\"\",RANK(I{r},$I$5:$I$500))" },
+        { "key": "decision", "header": "Quyết định", "width": 13, "kind": "list", "list": "Quyet_dinh" },
+        { "key": "note", "header": "Lý do / ghi chú", "width": 30 }
+      ],
+      "blankRows": 40
+    },
+    {
+      "name": "2_Thu_nghiem", "title": "2. Giả định rủi ro nhất & phép thử", "tab": "ORANGE", "freezeCols": 2,
+      "note": "Mỗi ý tưởng 'Thử nghiệm': giả định mà nếu sai thì ý tưởng chết, và cách rẻ nhất để biết (landing page, fake door, phỏng vấn, concierge…).",
+      "columns": [
+        { "key": "id", "header": "Mã ý tưởng", "width": 10 },
+        { "key": "assumption", "header": "Giả định rủi ro nhất", "width": 34 },
+        { "key": "test", "header": "Phép thử", "width": 30 },
+        { "key": "metric", "header": "Chỉ số", "width": 18 },
+        { "key": "bar", "header": "Ngưỡng thành công", "width": 16 },
+        { "key": "cost", "header": "Chi phí / thời gian", "width": 14 },
+        { "key": "owner", "header": "Ai làm", "width": 12 },
+        { "key": "result", "header": "Kết quả", "width": 12, "kind": "list", "list": "Ket_qua" },
+        { "key": "learn", "header": "Học được gì / làm gì tiếp", "width": 34 }
+      ],
+      "blankRows": 20
+    },
+    {
+      "name": "Danh_muc", "kind": "lists", "title": "Danh mục giá trị chọn", "spare": 0,
+      "lists": {
+        "Diem": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+        "Quyet_dinh": [["Làm tiếp", "GREEN"], ["Thử nghiệm", "YELLOW"], ["Gác lại", "GREY"], ["Bỏ", "RED"]],
+        "Ket_qua": [["Đạt", "GREEN"], ["Không đạt", "RED"], ["Đang chạy", "BLUE"], ["Chưa chạy", "GREY"]]
+      }
+    }
+  ]
+}

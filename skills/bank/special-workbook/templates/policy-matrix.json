@@ -1,0 +1,86 @@
+{
+  "file": "<Ten>_Danh_sach_Policy_Workbook.xlsx",
+  "nav": ["0_Bat_dau", "1_Bang_khai", "2_Chi_tiet", "Danh_muc"],
+  "sheets": [
+    {
+      "name": "0_Bat_dau", "kind": "start",
+      "title": "<Tên> — Danh sách chính sách / hành vi",
+      "note": "Ma trận khai báo: mỗi dòng một hành vi/chính sách; cột nhóm theo dải màu: định danh, áp dụng cho, thông tin chung, hành động, điều kiện hành động, đánh giá. Sheet chi tiết nối theo mã.",
+      "status": [["Phiên bản", "v0.1"], ["Owner", "<tên>"], ["Cập nhật", "<dd/mm/yyyy>"]],
+      "steps": [
+        ["Bước 1 · Khai báo", "Điền định danh và đánh 'x' vào loại áp dụng. Cột có * là bắt buộc.", "1_Bang_khai"],
+        ["Bước 2 · Hành động", "Đánh 'x' hành động xử lý; chỉ điền SLA giải trình khi có hành động yêu cầu giải trình.", "1_Bang_khai"],
+        ["Bước 3 · Chi tiết", "Mỗi lý do / biến thể của hành vi là một dòng ở sheet chi tiết, cùng mã hành vi.", "2_Chi_tiet"],
+        ["Bước 4 · Đánh giá", "Chấm tính khả thi, hiệu quả, luồng tối ưu để chọn hành vi nào làm trước.", "1_Bang_khai"]
+      ],
+      "kpis": [
+        ["Số hành vi", "=COUNTA('1_Bang_khai'!C5:C1000)"],
+        ["Mức độ High", "=COUNTIF('1_Bang_khai'!E5:E1000,\"High\")"],
+        ["Có yêu cầu giải trình", "=COUNTIF('1_Bang_khai'!M5:M1000,\"x\")"],
+        ["Khả thi cao", "=COUNTIF('1_Bang_khai'!V5:V1000,\"Cao\")"],
+        ["Hành vi chưa có chi tiết", "=COUNTIF('1_Bang_khai'!Z5:Z1000,0)"]
+      ]
+    },
+    {
+      "name": "1_Bang_khai", "title": "1. Bảng khai chính sách / hành vi", "tab": "BLUE", "freezeCols": 4,
+      "bands": [["stt", "level", "Định danh"], ["t1", "t4", "Áp dụng cho"], ["source", "sla", "Thông tin chung"], ["a1", "a3", "Hành động xử lý"], ["sla_exp", "remind", "Chỉ điền khi có hành động 1"], ["sysdata", "solution", "Đánh giá giải pháp"]],
+      "columns": [
+        { "key": "stt", "header": "STT", "width": 6, "center": true },
+        { "key": "group", "header": "Nhóm hành vi", "width": 18, "kind": "list", "list": "Nhom", "required": true },
+        { "key": "id", "header": "Mã hành vi", "width": 14, "required": true },
+        { "key": "name", "header": "Tên hành vi", "width": 34, "required": true },
+        { "key": "level", "header": "Mức độ", "width": 9, "kind": "list", "list": "Muc_do" },
+        { "key": "t1", "header": "<Loại 1>", "width": 7, "kind": "list", "list": "X", "center": true },
+        { "key": "t2", "header": "<Loại 2>", "width": 7, "kind": "list", "list": "X", "center": true },
+        { "key": "t3", "header": "<Loại 3>", "width": 7, "kind": "list", "list": "X", "center": true },
+        { "key": "t4", "header": "<Loại 4>", "width": 7, "kind": "list", "list": "X", "center": true },
+        { "key": "source", "header": "Nguồn dữ liệu", "width": 16, "kind": "list", "list": "Nguon", "required": true },
+        { "key": "market", "header": "Thị trường", "width": 14, "kind": "list", "list": "Thi_truong", "required": true },
+        { "key": "sla", "header": "SLA xử lý ticket", "width": 11 },
+        { "key": "a1", "header": "1- Yêu cầu giải trình", "width": 10, "kind": "list", "list": "X", "center": true },
+        { "key": "a2", "header": "2- Theo dõi hỗ trợ", "width": 10, "kind": "list", "list": "X", "center": true },
+        { "key": "a3", "header": "3- Khoá / chặn", "width": 10, "kind": "list", "list": "X", "center": true },
+        { "key": "sla_exp", "header": "SLA giải trình", "width": 11 },
+        { "key": "sla_ack", "header": "SLA xác nhận biên bản", "width": 11 },
+        { "key": "remind", "header": "Thông báo nhắc", "width": 22 },
+        { "key": "note", "header": "Ghi chú", "width": 20 },
+        { "key": "sysdata", "header": "Data hệ thống", "width": 16 },
+        { "key": "evidence", "header": "Cần thêm evidence", "width": 16 },
+        { "key": "feasible", "header": "Tính khả thi", "width": 12, "kind": "list", "list": "Danh_gia" },
+        { "key": "impact", "header": "Tính hiệu quả", "width": 12, "kind": "list", "list": "Danh_gia" },
+        { "key": "flow", "header": "Luồng tối ưu", "width": 22 },
+        { "key": "solution", "header": "Giải pháp chi tiết", "width": 30 },
+        { "key": "nd", "header": "Số dòng chi tiết", "width": 9, "kind": "auto", "center": true, "formula": "=IF(C{r}=\"\",\"\",COUNTIF('2_Chi_tiet'!$A$5:$A$2000,C{r}))" }
+      ],
+      "blankRows": 60
+    },
+    {
+      "name": "2_Chi_tiet", "title": "2. Chi tiết theo hành vi (lý do, biến thể, kết luận)", "tab": "PURPLE", "freezeCols": 3,
+      "columns": [
+        { "key": "parent", "header": "Mã hành vi", "width": 14, "required": true },
+        { "key": "pname", "header": "Tên hành vi", "width": 30, "kind": "auto", "formula": "=IF(A{r}=\"\",\"\",IFERROR(INDEX('1_Bang_khai'!$D:$D,MATCH(A{r},'1_Bang_khai'!$C:$C,0)),\"không thấy mã\"))" },
+        { "key": "id", "header": "Mã chi tiết", "width": 22, "help": "<Mã hành vi>_reason_01…" },
+        { "key": "level", "header": "Mức độ", "width": 9, "kind": "list", "list": "Muc_do" },
+        { "key": "t1", "header": "<Loại 1>", "width": 7, "kind": "list", "list": "X", "center": true },
+        { "key": "t2", "header": "<Loại 2>", "width": 7, "kind": "list", "list": "X", "center": true },
+        { "key": "t3", "header": "<Loại 3>", "width": 7, "kind": "list", "list": "X", "center": true },
+        { "key": "t4", "header": "<Loại 4>", "width": 7, "kind": "list", "list": "X", "center": true },
+        { "key": "content", "header": "Nội dung", "width": 50 },
+        { "key": "verdict", "header": "Kết luận", "width": 14, "kind": "list", "list": "Ket_luan" }
+      ],
+      "blankRows": 100
+    },
+    {
+      "name": "Danh_muc", "kind": "lists", "title": "Danh mục giá trị chọn",
+      "lists": {
+        "Nhom": ["<Nhóm 1>", "<Nhóm 2>", "<Nhóm 3>"],
+        "Muc_do": [["High", "RED"], ["Medium", "YELLOW"], ["Low", "GREEN"]],
+        "X": [["x", "BLUE"]],
+        "Nguon": ["<Nguồn 1>", "<Nguồn 2>", "Tất cả nguồn"],
+        "Thi_truong": ["<Thị trường 1>", "<Thị trường 2>"],
+        "Danh_gia": [["Cao", "GREEN"], ["Trung bình", "YELLOW"], ["Thấp", "RED"], ["Chưa đánh giá", "GREY"]],
+        "Ket_luan": [["Vi phạm", "RED"], ["Không vi phạm", "GREEN"], ["Cần xác minh", "YELLOW"]]
+      }
+    }
+  ]
+}

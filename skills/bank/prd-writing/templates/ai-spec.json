@@ -1,0 +1,60 @@
+{
+  "file": "SPEC-<CODE>-ai-architecture-evaluation.docx",
+  "title": "Spec - Kiến trúc AI và Khung đánh giá <Tên agent>",
+  "subtitle": "Tài liệu đi kèm PRD-<CODE>: agent được dựng thế nào và được kiểm thế nào trước khi bật",
+  "footer": "SPEC-<CODE>",
+  "blocks": [
+    { "label": "Thông tin tài liệu" },
+    { "kv": [["Phiên bản", "v0.1", "Trạng thái", "Nháp | In review"], ["Owner", "<tên>", "Cập nhật", "<dd/mm/yyyy>"], ["PRD liên quan", "PRD-<CODE>", "Workbook", "<tên workbook đánh giá>"]] },
+    { "label": "Phê duyệt" },
+    { "table": { "header": ["Vai trò / Bộ phận", "Người phê duyệt", "Trạng thái", "Ngày duyệt"], "widths": [34, 26, 20, 20], "rows": [["Product Owner", "", "", ""], ["Tech Lead / AI Engineer", "", "", ""], ["Đội nghiệp vụ duyệt cổng phát hành", "", "", ""]] } },
+    { "toc": "Mục lục" },
+
+    { "h1": "1. Bảng thuật ngữ chung" },
+    { "guide": "Một tên cho một thứ, dùng giống hệt trong PRD, workbook và code. Đồng bộ với sheet Glossary của workbook." },
+    { "table": { "header": ["Thuật ngữ", "Định nghĩa chuẩn"], "widths": [25, 75], "rows": [["Skill", "<...>"], ["Tuyến", "<...>"], ["Slot / thông tin cần thu (T)", "<...>"], ["Deterministic test", "Bài test có kết quả đúng/sai cố định, chạy bằng code"]] } },
+
+    { "h1": "2. Nguyên tắc thiết kế và đánh giá cốt lõi" },
+    { "guide": "5–8 nguyên tắc. Mỗi nguyên tắc có lý do. Đây là căn cứ khi tranh luận thiết kế về sau." },
+    { "table": { "header": ["#", "Nguyên tắc", "Lý do thiết kế"], "widths": [6, 44, 50], "rows": [["1", "Code quyết định, LLM chỉ hỏi và trích thông tin", "<...>"], ["2", "<...>", "<...>"]] } },
+
+    { "h1": "3. Kiến trúc kỹ thuật" },
+    { "h2": "Tóm tắt cấu hình agent" },
+    { "table": { "header": ["Thành phần", "Đặc tả"], "widths": [28, 72], "rows": [["Model", "<...>"], ["Đầu vào", "<...>"], ["Đầu ra (structured output)", "<schema>"], ["Giới hạn", "N_max lượt, timeout, chi phí / phiên"], ["Kill switch", "<...>"]] } },
+    { "h2": "Cấu trúc một Skill / kịch bản" },
+    { "table": { "header": ["Nguồn nghiệp vụ hiện có", "Trong cấu trúc Skill", "Thành phần sử dụng"], "widths": [34, 33, 33], "rows": [["<bộ câu hỏi cũ>", "<thông tin cần thu, câu hỏi mẫu, tool, decision table>", "<LLM / code>"]] } },
+    { "h2": "Định tuyến, nạp Skill và chuyển Skill" },
+    { "table": { "header": ["Tình huống", "Cơ chế xử lý của hệ thống"], "widths": [35, 65], "rows": [["<người dùng đổi lời khai giữa phiên>", "<...>"]] } },
+    { "h2": "Vòng lặp agent, system prompt và structured output" },
+    { "figure": "Hình 1. <Vòng hỏi – đối chiếu: ai làm gì ở mỗi lượt>" },
+    { "h2": "Quản lý context và trạng thái phiên" },
+    { "table": { "header": ["Thành phần", "Có trong context LLM?", "Mục đích và lưu ý"], "widths": [30, 20, 50], "rows": [["<...>", "Có / Không", "<...>"]] } },
+    { "h2": "Tool contract và guardrail kỹ thuật" },
+    { "bullets": ["<Tool nào, input/output, lỗi trả về gì, timeout>", "<Guardrail: không lộ dữ liệu X trước mốc Y; không kết luận thay con người>"] },
+
+    { "h1": "4. Khung đánh giá" },
+    { "guide": "Liệt kê mọi điểm phải kiểm. Mỗi điểm: câu hỏi cần trả lời, loại bài test (deterministic, classification, extraction, LLM judge, blind review), chỉ số và mức chặn. Ngưỡng chưa chốt ghi <NGUONG_X>." },
+    { "table": { "header": ["Điểm đánh giá", "Câu hỏi cần trả lời", "Loại bài test", "Chỉ số & mức chặn"], "widths": [20, 32, 20, 28], "rows": [["1. Nạp đúng Skill", "Mọi tổ hợp đầu vào có tra ra đúng 1 Skill?", "Deterministic", "100% (hard fail)"], ["2. <...>", "<...>", "Classification", ">= <NGUONG_A>"], ["3. Cách hỏi", "<...>", "LLM judge + rubric", "0 lỗi nghiêm trọng; đồng ý với người chấm >= <NGUONG_B>"]] } },
+    { "h2": "Deterministic test" },
+    { "p": "<Những điểm chạy bằng code, đúng/sai rõ ràng>" },
+    { "h2": "Classification và extraction test" },
+    { "table": { "header": ["Kiểu câu trả lời của người dùng", "Ví dụ", "Hành động mong đợi của agent"], "widths": [28, 36, 36], "rows": [["Trả lời đủ", "<...>", "<...>"], ["Mơ hồ", "<...>", "<...>"], ["Từ chối / không nhớ", "<...>", "<...>"]] } },
+    { "h2": "LLM as a judge: rubric và hiệu chỉnh" },
+    { "table": { "header": ["Mã", "Tiêu chí rubric", "Cách kiểm tra", "Mức chặn"], "widths": [8, 36, 36, 20], "rows": [["A1", "<...>", "Chấm Đạt/Không kèm trích dẫn", "<...>"]] } },
+    { "p": "Hiệu chỉnh: <bao nhiêu mẫu người chấm tay, mức đồng ý tối thiểu trước khi tin judge>." },
+    { "h2": "Kết luận cuối và cổng phát hành offline" },
+    { "table": { "header": ["Phạm vi cổng", "Đầu vào", "Quy tắc phán quyết (ai duyệt)"], "widths": [25, 35, 40], "rows": [["<...>", "<kết quả các điểm 1–N>", "<...>"]] } },
+
+    { "h1": "5. Golden set và người dùng giả lập" },
+    { "guide": "Golden set = ca chuẩn có sự thật đã biết + dữ liệu tool cố định (mock) + persona. Persona phủ cả người thật thà (chống oan) và người gian lận/khó (bắt mâu thuẫn)." },
+    { "table": { "header": ["Mã", "Persona", "Mục tiêu kiểm thử agent"], "widths": [10, 35, 55], "rows": [["P1", "Thật thà, trả lời rõ", "Không hỏi thừa, không kết luận oan"], ["P2", "<...>", "<...>"]] } },
+    { "h2": "Lộ trình xây golden set và bảo mật dữ liệu" },
+    { "bullets": ["<số ca mỗi Skill, nguồn ca, ẩn danh hoá, ai được xem>"] },
+
+    { "h1": "6. Vòng đời phát hành, giám sát và rollback" },
+    { "h2": "Thay đổi nào phải chạy lại kiểm thử nào" },
+    { "table": { "header": ["Loại thay đổi", "Phạm vi kiểm thử bắt buộc trước khi bật", "Người duyệt"], "widths": [28, 47, 25], "rows": [["Đổi prompt", "<...>", "<...>"], ["Đổi model", "Toàn bộ khung đánh giá", "<...>"], ["Thêm Skill", "<...>", "<...>"]] } },
+    { "h2": "Giám sát online và rollback" },
+    { "numbered": ["Phát hiện: <chỉ số nào, ngưỡng cảnh báo>", "Ngắt: <kill switch, ai bấm, trong bao lâu>", "Khôi phục: <quay về phiên bản nào, báo ai>"] }
+  ]
+}

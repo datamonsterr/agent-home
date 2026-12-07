@@ -1,0 +1,14 @@
+[Unit]
+Description=tokenimum daemon (tkmd)
+Documentation=https://github.com/datamonsterr/tokenimum
+
+[Service]
+Type=simple
+ExecStart=${AH_BIN_DIR}/tkmd
+Restart=on-failure
+RestartSec=2
+StandardOutput=null
+StandardError=append:${XDG_DATA_HOME}/tokenimum/errors.log
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,254 @@
+# shellcheck shell=bash
+# Shared helpers for setup.sh and components/*.sh.
+# Every state-changing action goes through `run` or one of the place_* helpers,
+# so --dry-run prints the plan and changes nothing.
+
+: "${AH_ROOT:?AH_ROOT must be set}"
+: "${DRY_RUN:=0}"
+: "${FORCE:=0}"
+: "${AH_STAMP:=$(date +%Y%m%d-%H%M%S)}"
+: "${XDG_CONFIG_HOME:=$HOME/.config}"
+: "${XDG_DATA_HOME:=$HOME/.local/share}"
+: "${AH_BIN_DIR:=$HOME/.local/bin}"
+: "${AH_SRC_DIR:=$HOME/dev}"
+
+# Ensure tools installed by earlier components are immediately discoverable.
+for _p in "$AH_BIN_DIR" "$HOME/.cargo/bin" "$HOME/.bun/bin" "$HOME/.local/share/mise/shims" "$XDG_DATA_HOME/otherskill/bin"; do
+  case ":$PATH:" in *":$_p:"*) ;; *) PATH="$_p:$PATH" ;; esac
+done
+unset _p
+export PATH
+
+if [ -t 1 ]; then C_B=$'\e[1m' C_G=$'\e[32m' C_Y=$'\e[33m' C_R=$'\e[31m' C_0=$'\e[0m'; else C_B='' C_G='' C_Y='' C_R='' C_0=''; fi
+
+log()  { printf '%s==>%s %s\n' "$C_B" "$C_0" "$*"; }
+ok()   { printf '  %sok%s %s\n' "$C_G" "$C_0" "$*"; }
+warn() { printf '  %swarn%s %s\n' "$C_Y" "$C_0" "$*" >&2; }
+die()  { printf '%serror:%s %s\n' "$C_R" "$C_0" "$*" >&2; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+AH_SECRET_VARS='OPENROUTER_API_KEY CONTEXT7_API_KEY ZAI_API_KEY TYPESAFE_API_KEY OXIONAI_API_KEY HF_TOKEN GH_TOKEN CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN'
+
+# redact TEXT: replace the value of every secret variable with ${NAME}, so
+# dry-run output and logs never show a key.
+redact() {
+  local s=$1 v val
+  for v in $AH_SECRET_VARS; do
+    val=${!v:-}
+    [ -n "$val" ] && s=${s//"$val"/"\${$v}"}
+  done
+  printf '%s' "$s"
+}
+
+# run CMD...: execute, or print (redacted) in dry-run mode.
+run() {
+  if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] %s\n' "$(redact "$*")"; return 0; fi
+  "$@"
+}
+
+# run_sh 'shell string': same as run, for pipelines (curl | sh).
+run_sh() {
+  if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] %s\n' "$(redact "$1")"; return 0; fi
+  bash -c "$1"
+}
+
+# backup PATH: move an existing file/link aside with a timestamped suffix.
+backup() {
+  local p=$1
+  [ -e "$p" ] || [ -L "$p" ] || return 0
+  run mv "$p" "$p.agent-home-bak.$AH_STAMP"
+  warn "backed up $p -> $p.agent-home-bak.$AH_STAMP"
+}
+
+# place_link SRC DEST: symlink DEST -> SRC (repo file). Backs up anything else at DEST.
+place_link() {
+  local src=$1 dest=$2
+  if [ -L "$dest" ] && [ "$(readlink "$dest")" = "$src" ]; then ok "linked $dest"; return 0; fi
+  run mkdir -p "$(dirname "$dest")"
+  backup "$dest"
+  run ln -s "$src" "$dest"
+  ok "link $dest -> $src"
+}
+
+# Variables allowed in templates. Only these are substituted; any other `$`
+# text (shell snippets inside JSON, etc.) is left untouched.
+# shellcheck disable=SC2016
+AH_TEMPLATE_VARS='${HOME} ${AH_BIN_DIR} ${AH_SRC_DIR} ${XDG_CONFIG_HOME} ${XDG_DATA_HOME} ${OPENROUTER_API_KEY} ${CONTEXT7_API_KEY} ${ZAI_API_KEY} ${TYPESAFE_API_KEY} ${OXIONAI_API_KEY} ${HF_TOKEN} ${CLOUDFLARE_ACCOUNT_ID} ${CLOUDFLARE_API_TOKEN} ${RESTIC_PASSWORD_FILE} ${RESTIC_LOCAL_REPO} ${RESTIC_OFFSITE_REPO}'
+
+# render TEMPLATE: print the template with allowed ${VARS} substituted.
+render() {
+  have envsubst || die "envsubst not found (install gettext)"
+  envsubst "$AH_TEMPLATE_VARS" <"$1"
+}
+
+# place_file SRC DEST [MODE]: copy (rendering *.tmpl) to DEST.
+# Same content -> no-op. Different content -> backup, then write.
+place_file() {
+  local src=$1 dest=$2 mode=${3:-0644} tmp
+  tmp=$(mktemp)
+  case "$src" in *.tmpl) render "$src" >"$tmp" ;; *) cat "$src" >"$tmp" ;; esac
+  if [ -f "$dest" ] && cmp -s "$tmp" "$dest"; then rm -f "$tmp"; ok "unchanged $dest"; return 0; fi
+  if [ "$DRY_RUN" = 1 ]; then
+    printf '  [dry-run] write %s (%s)\n' "$dest" "$([ -e "$dest" ] && echo "replace, with backup" || echo new)"
+    rm -f "$tmp"; return 0
+  fi
+  mkdir -p "$(dirname "$dest")"
+  backup "$dest"
+  install -m "$mode" "$tmp" "$dest"
+  rm -f "$tmp"
+  ok "wrote $dest"
+}
+
+# place_once SRC DEST [MODE]: for files the tools themselves keep editing
+# (codex config.toml, ...). Absent -> write. Present and different -> write
+# DEST.agent-home next to it for a manual merge, unless --force.
+place_once() {
+  local src=$1 dest=$2 mode=${3:-0644}
+  if [ ! -e "$dest" ] || [ "$FORCE" = 1 ]; then place_file "$src" "$dest" "$mode"; return; fi
+  local tmp; tmp=$(mktemp)
+  case "$src" in *.tmpl) render "$src" >"$tmp" ;; *) cat "$src" >"$tmp" ;; esac
+  if cmp -s "$tmp" "$dest"; then rm -f "$tmp"; ok "unchanged $dest"; return 0; fi
+  if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] keep %s, write %s.agent-home for manual merge\n' "$dest" "$dest"; rm -f "$tmp"; return 0; fi
+  install -m "$mode" "$tmp" "$dest.agent-home"; rm -f "$tmp"
+  warn "$dest exists and differs; wrote $dest.agent-home (merge by hand or rerun with --force)"
+}
+
+# place_otherskill_config SRC DEST [MODE]: render an OtherSkill config template
+# with place_once semantics (respects DRY_RUN, FORCE, 0600 mode, and .agent-home
+# sidecar). Strips `cloudflare` fallback entries when CLOUDFLARE_ACCOUNT_ID is
+# unset/empty, and preserves them when CLOUDFLARE_ACCOUNT_ID is set.
+place_otherskill_config() {
+  local src=$1 dest=$2 mode=${3:-0600} raw tmp rc=0
+  have jq || die "jq not found"
+  raw=$(mktemp)
+  tmp=$(mktemp)
+  case "$src" in *.tmpl) render "$src" >"$raw" ;; *) cat "$src" >"$raw" ;; esac || { rm -f "$raw" "$tmp"; return 1; }
+  if [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+    mv "$raw" "$tmp"
+  else
+    jq 'if (.fallback? | type) == "array" then .fallback |= map(select(.provider != "cloudflare")) else . end' "$raw" >"$tmp" \
+      || { rm -f "$raw" "$tmp"; return 1; }
+    rm -f "$raw"
+  fi
+  place_once "$tmp" "$dest" "$mode" || rc=$?
+  rm -f "$tmp"
+  return "$rc"
+}
+
+# merge_json SRC DEST: deep-merge rendered SRC into existing DEST (SRC wins on
+# scalars/objects). For `hooks.<event>` arrays, entries are unioned so hooks
+# added by other installers (Orca, tokenimum, OtherSkill) survive.
+merge_json() {
+  local src=$1 dest=$2 tmp new
+  have jq || die "jq not found"
+  tmp=$(mktemp); new=$(mktemp)
+  case "$src" in *.tmpl) render "$src" >"$tmp" ;; *) cat "$src" >"$tmp" ;; esac
+  if [ ! -f "$dest" ]; then cp "$tmp" "$new"; else
+    jq -s '
+      .[0] as $old | .[1] as $tpl
+      | ($old * $tpl)
+      | if ($old.hooks // null) != null and ($tpl.hooks // null) != null then
+          .hooks = (( ($old.hooks | keys) + ($tpl.hooks | keys) | unique
+                     | map({ (.): ((($old.hooks[.] // []) + ($tpl.hooks[.] // [])) | unique) }) | add ) // {})
+        else . end' "$dest" "$tmp" >"$new"
+  fi
+  rm -f "$tmp"
+  if [ -f "$dest" ] && jq -e --slurpfile a "$new" '. == $a[0]' "$dest" >/dev/null 2>&1; then rm -f "$new"; ok "unchanged $dest"; return 0; fi
+  if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] merge into %s\n' "$dest"; rm -f "$new"; return 0; fi
+  mkdir -p "$(dirname "$dest")"
+  [ -f "$dest" ] && run cp -p "$dest" "$dest.agent-home-bak.$AH_STAMP"
+  install -m 0600 "$new" "$dest"; rm -f "$new"
+  ok "merged $dest"
+}
+
+# git_checkout URL DIR REF: clone or fast-forward DIR to REF (tag, branch or sha).
+git_checkout() {
+  local url=$1 dir=$2 ref=$3
+  if [ -d "$dir/.git" ]; then
+    run git -C "$dir" fetch --tags --quiet origin
+  else
+    run git clone --quiet "$url" "$dir"
+  fi
+  if [ "$DRY_RUN" != 1 ] && [ -n "$(git -C "$dir" status --porcelain 2>/dev/null)" ]; then
+    warn "$dir has local changes; leaving it at its current commit"; return 0
+  fi
+  run git -C "$dir" -c advice.detachedHead=false checkout --quiet "$ref"
+}
+
+# tool_field NAME FIELD: read a field of manifest/tools.json.
+tool_field() { jq -r --arg n "$1" --arg f "$2" '.tools[] | select(.name==$n) | .[$f] // empty' "$AH_ROOT/manifest/tools.json"; }
+
+# at_pinned_version NAME: return 0 when `check` output contains the pinned version.
+at_pinned_version() {
+  local name=$1 pin cmd out
+  pin=$(tool_field "$name" version); cmd=$(tool_field "$name" check)
+  [ -n "$cmd" ] && [ -n "$pin" ] || return 1
+  out=$(bash -c "$cmd" 2>/dev/null | head -1) || return 1
+  case "$out" in *"$pin"*) ok "$name $pin already installed"; return 0 ;; esac
+  return 1
+}
+
+is_arch() { [ -f /etc/arch-release ]; }
+
+# install_tool NAME: install a manifest tool unless already at its pin
+# (or, for unpinned tools, present at all). Prefers the `arch` command on Arch.
+install_tool() {
+  local name=$1 pin check cmd
+  pin=$(tool_field "$name" version); check=$(tool_field "$name" check)
+  if [ -z "$pin" ] && bash -c "$check" >/dev/null 2>&1; then ok "$name present"; return 0; fi
+  at_pinned_version "$name" && return 0
+  cmd=$(tool_field "$name" install)
+  if is_arch && [ -n "$(tool_field "$name" arch)" ]; then cmd=$(tool_field "$name" arch); fi
+  [ "$cmd" = builtin ] && die "install_tool: $name is installed by its component"
+  log "install $name ${pin:+($pin)}"
+  run_sh "$cmd"
+}
+
+# systemd_user_enable UNIT: daemon-reload + enable --now, skipped when no user bus (containers).
+systemd_user_enable() {
+  if [ "$DRY_RUN" != 1 ] && ! systemctl --user show-environment >/dev/null 2>&1; then
+    warn "no systemd user session; enable $1 later with: systemctl --user enable --now $1"; return 0
+  fi
+  run systemctl --user daemon-reload
+  run systemctl --user enable --now "$1"
+}
+
+# load .env (KEY=VALUE lines) if present, without overriding the environment.
+load_env() {
+  local f=${1:-$AH_ROOT/.env} line k val
+  [ -f "$f" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; esac
+    k=${line%%=*}
+    [ -n "${!k+x}" ] && continue
+    val=${line#*=}
+    # shellcheck disable=SC2088
+    case "$val" in '~/'*) val="$HOME/${val#\~/}" ;; esac
+    export "$k=$val"
+  done <"$f"
+}
+
+# component_tools C: names of manifest tools owned by component C.
+component_tools() { jq -r --arg c "$1" '.tools[] | select(.component==$c) | .name' "$AH_ROOT/manifest/tools.json"; }
+
+# install_component_tools C: install_tool for each tool of component C, skipping `builtin` ones.
+install_component_tools() {
+  local t
+  for t in $(component_tools "$1"); do
+    [ "$(tool_field "$t" install)" = builtin ] && continue
+    install_tool "$t"
+  done
+}
+
+# write_secret_env FILE VAR...: write VAR=value lines (0600) for vars that are set.
+write_secret_env() {
+  local f=$1 v body=''; shift
+  for v in "$@"; do [ -n "${!v:-}" ] && body+="$v=${!v}"$'\n'; done
+  if [ -z "$body" ]; then warn "none of $* set; skipping $f"; return 0; fi
+  if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] write %s (0600) with %s\n' "$f" "$*"; return 0; fi
+  mkdir -p "$(dirname "$f")"
+  if [ -f "$f" ] && [ "$(cat "$f")"$'\n' = "$body" ]; then ok "unchanged $f"; return 0; fi
+  backup "$f"
+  ( umask 077; printf '%s' "$body" >"$f" )
+  ok "wrote $f"
+}

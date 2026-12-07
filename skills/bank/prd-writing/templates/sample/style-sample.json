@@ -1,0 +1,31 @@
+{ "file": "style-sample.docx", "title": "PRD - Mẫu kiểm tra house style", "footer": "PRD-SAMPLE",
+  "blocks": [
+    { "label": "Thông tin tài liệu" },
+    { "kv": [
+      ["Mã PRD", "PRD-SAMPLE", "Owner (PO)", "PO mẫu"],
+      ["Loại PRD", "Feature PRD: mẫu để kiểm từng quy tắc trình bày"],
+      ["Loại thay đổi", "Đổi style builder, không đổi nội dung"],
+      ["Phạm vi Pilot", "Một tài liệu mẫu"],
+      ["Thị trường", "Việt Nam", "Người dùng chính", "PO, reviewer"],
+      ["Nguồn yêu cầu", "Quy tắc owner 03/12/2026"],
+      ["Liên quan", "skills/prd-writing"] ] },
+    { "label": "Chú thích" },
+    { "table": { "header": ["Ký hiệu", "Nghĩa"], "widths": [25, 75], "rows": [
+      ["[F]", "Sự thật có nguồn"], ["[A]", "Giả định cần xác nhận"], ["[P]", "Đề xuất của PRD này"],
+      ["Epic, US, FR, NFR", "Nhóm user story; user story; yêu cầu chức năng; yêu cầu phi chức năng"],
+      ["M0–M3; P0, P1, P2", "Mốc phát hành (mục 7); mức ưu tiên: bắt buộc / nên có / làm sau"] ] } },
+    { "toc": "Mục lục" },
+    { "pagebreak": true },
+    { "h1": "1. Executive Summary" },
+    { "p": "Đoạn văn ngắn, dưới 60 từ. [F] Font Times New Roman, Heading 1 là dải cam vừa có viền." },
+    { "bullets": ["Bullet thường, ký hiệu •", "Bullet thứ hai", ["Bullet cấp 2"]] },
+    { "h2": "1.1 Problem Statement" },
+    { "p": "Heading 2 là dải cam nhạt có gạch dưới màu cam." },
+    { "numbered": ["Danh sách đánh số chỉ khi cần thứ tự", "Bước hai"] },
+    { "h3": "1.1.1 Heading 3 khi cần" },
+    { "table": { "header": ["Mã", "User story", "Yêu cầu (FR)", "Ưu tiên", "UC × xe", "Phụ thuộc"], "widths": [9, 30, 30, 9, 11, 11],
+      "rows": [["R-01", "Là TX, tôi muốn …", "Hệ thống phải …", "P0", "UC1 · 2W", "Q-19"]] } },
+    { "h1": "2. Diagram" },
+    { "image": "sample-flow.png", "caption": "Hình 1. Swimlane cột theo người làm / hệ thống, có badge mã yêu cầu", "widthCm": 15 },
+    { "code": ["INPUT  - lời khai TX", "RULE   - khớp data → Không vi phạm", "OUTPUT - đóng ca hoặc chuyển VH"] }
+  ] }

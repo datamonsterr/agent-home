@@ -1,0 +1,12 @@
+name = "agy-6"
+harness = "agy"
+home = "~/.agy-6"
+binary = "agy"
+priority = 0
+cap = 2
+enabled = false
+pools = [
+    "gemini",
+    "claude",
+]
+pass_env = []

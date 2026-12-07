@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Nightly restic backup of coding-agent state: local repo plus optional rclone offsite copy.
+# Configured via environment variables (or ~/.config/agent-home/backup.env):
+#   RESTIC_PASSWORD_FILE  Path to the restic repository password file (required).
+#   RESTIC_LOCAL_REPO     Local restic repository path (required).
+#   RESTIC_OFFSITE_REPO   Optional rclone offsite repository (e.g. rclone:remote:agent-backup/restic).
+#   BACKUP_MOUNTPOINT     Optional mountpoint to verify before backing up (e.g. /media/storage).
+#
+# restic exit 3 = snapshot made with some unreadable files: logged, not fatal.
+set -euo pipefail
+
+: "${RESTIC_PASSWORD_FILE:?RESTIC_PASSWORD_FILE must be set}"
+: "${RESTIC_LOCAL_REPO:?RESTIC_LOCAL_REPO must be set}"
+
+if [ -n "${BACKUP_MOUNTPOINT:-}" ]; then
+  mountpoint -q "$BACKUP_MOUNTPOINT" || { echo "Backup mountpoint $BACKUP_MOUNTPOINT not mounted, skipping" >&2; exit 1; }
+fi
+
+# Collect existing agent-state paths to back up.
+paths=()
+for p in \
+  "$HOME/.claude" \
+  "$HOME/.codex" \
+  "$HOME/.gemini" \
+  "$HOME/.config/so" \
+  "$HOME/.config/tokenimum" \
+  "$HOME/.config/otherskill" \
+  "$HOME/.config/opencode" \
+  "$HOME/.config/orca" \
+  "$HOME/.local/share/otherskill" \
+  "$HOME/.local/share/opencode" \
+  "$HOME/.local/share/tokenimum" \
+  "$HOME/.orca" \
+  "$HOME/.agents"; do
+  [ -e "$p" ] && paths+=("$p")
+done
+
+# Include multi-account harness homes if present (~/.codex-*, ~/.agy-*).
+shopt -s nullglob
+for p in "$HOME"/.codex-* "$HOME"/.agy-*; do
+  [ -e "$p" ] && paths+=("$p")
+done
+shopt -u nullglob
+
+if [ "${#paths[@]}" -eq 0 ]; then
+  echo "No agent-state directories found to back up" >&2
+  exit 0
+fi
+
+rc=0
+restic -r "$RESTIC_LOCAL_REPO" backup --one-file-system --tag agent-home --exclude-caches \
+  --exclude "$HOME/.claude/remote" \
+  --exclude "$HOME/.gemini/**/tmp" \
+  --exclude "$HOME/.config/so/runs" \
+  --exclude "$HOME/.config/so/cache" \
+  --exclude "$HOME/.config/so/logs" \
+  --exclude "$HOME/.orca/bots/*/qa" \
+  --exclude "**/node_modules" \
+  --exclude "**/target" \
+  --exclude "**/.venv" \
+  --exclude "**/Cache" \
+  --exclude "**/Code Cache" \
+  --exclude "**/GPUCache" \
+  --exclude "**/*.log" \
+  "${paths[@]}" || rc=$?
+
+case "$rc" in
+  0) ;;
+  3) echo "warning: some files could not be read (snapshot still saved)" >&2 ;;
+  *) exit "$rc" ;;
+esac
+
+restic -r "$RESTIC_LOCAL_REPO" forget --tag agent-home \
+  --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune
+
+if [ -n "${RESTIC_OFFSITE_REPO:-}" ]; then
+  restic -r "$RESTIC_OFFSITE_REPO" copy \
+    --from-repo "$RESTIC_LOCAL_REPO" \
+    --from-password-file "$RESTIC_PASSWORD_FILE" \
+    --tag agent-home
+  if [ "$(date +%u)" = 7 ]; then
+    restic -r "$RESTIC_OFFSITE_REPO" forget --tag agent-home \
+      --keep-weekly 8 --keep-monthly 12 --prune
+  fi
+fi

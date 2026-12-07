@@ -1,0 +1,12 @@
+---
+name: qa-environment-setup
+description: Scope and prepare black-box QA against a deployed app, PR preview, test APK, or shared production environment. Resolve the spec, build, test account, allowed actions, and reviewable test evidence before running scenarios.
+---
+
+# QA environment setup
+
+1. Identify the repository and build from the project registry, GitHub PR or release metadata, deployment links, and owner-supplied PRD, acceptance criteria, or test spec. Read documentation and interact with the deployed app. Keep test code in the QA workspace when the task excludes app source access. Derive a short test spec when one is missing. Record source links, target URL or APK, commit/version, flag state, account role, and expected outcomes. Mark undocumented behavior as an open question.
+2. Ask one focused scope question when a material detail is missing. Combine target and permissions when they depend on each other, for example, “Which URL, account role, and scenarios should I test, and which changes may I make there?” Accept a single production environment when that is the agreed target. Confirm before performing any writes outside the authorized scenario, including transactions, outbound messages, or writes affecting real users. Use an approved test account or tenant and identify any fixture cleanup before exercising write flows.
+3. For signed-in scenarios, set up the approved identity through the project’s secret manager, injected environment variables, or an owner-authorized interactive sign-in. Record the credential reference and role only. Check the post-login screen and account context before running the case. Keep passwords, OTPs, tokens, cookies, and storage state out of chat, command output, tests, and evidence. If reusing saved browser state, keep it outside source control with restricted access. Pause at MFA if owner action is needed.
+4. Verify that the target renders or installs, the required backend is reachable, and the scenario can start. For web, follow [browser walkthroughs](references/browser.md). For native Android, use `android-manual-testing`. Keep each case tied to an observable expected result and its source.
+5. Preserve the reproducible steps as reviewable test code when feasible. Use the repo’s approved QA destination or the bot workspace. Replay the test against the agreed target before reporting a pass. Use `qa-report` to deliver expected and observed results, build and environment, blocked coverage, and links to evidence. Label any results from other builds or synthetic fixtures.

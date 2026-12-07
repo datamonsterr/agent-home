@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Git pre-commit hook: block commits containing secrets via gitleaks.
+# Enable locally with: git config core.hooksPath .githooks
+set -euo pipefail
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "error: gitleaks not installed (run ./setup.sh --only extras or install gitleaks)" >&2
+  exit 1
+fi
+
+exec gitleaks protect --staged --config .gitleaks.toml --redact --verbose

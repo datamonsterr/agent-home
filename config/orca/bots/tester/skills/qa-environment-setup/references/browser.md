@@ -1,0 +1,13 @@
+# Browser walkthroughs
+
+Use [Playwright CLI](https://playwright.dev/docs/getting-started-cli) for an agent-led session. Start a named, isolated browser. Inspect a scoped snapshot or one locator. Print the relevant lines when a snapshot is written to disk. Use `--raw` when just the value is needed. Use the generated code when turning the walkthrough into a test.
+
+Copy stable role and name locators into a Playwright spec. Add explicit assertions for the expected result, with a recorded target URL and fixture. Review the generated code for credentials and hard-coded personal data before saving it, then rerun the test. Use a concise terminal reporter and attach the run result. Capture a screenshot, short recording, or trace around the relevant steps. Start recording after sign-in and check artifacts for sensitive details before sharing. Traces can contain network headers and bodies. [Code generation](https://playwright.dev/agent-cli/commands/codegen) · [Tracing](https://playwright.dev/agent-cli/commands/tracing) · [Authentication](https://playwright.dev/docs/auth)
+
+Use `agent-browser` for quick exploration when available. Load its version-matched `core` skill and use a named session with compact, scoped or delta snapshots. Use the `dogfood` skill for reproducible issue evidence. Preserve the UI steps as a Playwright spec when they will be rerun. [Agent Browser snapshots](https://agent-browser.dev/snapshots)
+
+## Hosted browser and optional models
+
+Run locally by default. Use [Cloudflare Browser Run over Playwright CDP](https://developers.cloudflare.com/browser-run/cdp/playwright/) when the approved target is reachable from the hosted browser and the setup provides scoped Browser Run credentials. Keep the CDP token in protected configuration. Browser execution and model inference have separate configuration and costs.
+
+Send only the minimum approved, sanitized observation to an external model. [Clef Flash](https://openrouter.ai/cloudflare/clef-flash) can select among predefined action IDs through the [OpenRouter Decisions API](https://openrouter.ai/docs/guides/features/decisions). Provide explicit question instructions and an abstain option. Pin the provider when scope requires it, and verify the provider returned by the API. Validate the choice, target, current browser state, and allowed effect before executing it. [Clairic](https://openrouter.ai/cloudflare/clairic/) can extract typed values through the [Extractions API](https://openrouter.ai/blog/announcements/extractions-api/). Keep the final test verdict tied to deterministic assertions. Assess a model route on labeled cases and compare pass rate, input tokens, and cost per verified case before depending on it.

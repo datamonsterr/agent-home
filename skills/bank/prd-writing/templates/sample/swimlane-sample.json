@@ -1,0 +1,24 @@
+{ "id": "sample-flow", "title": "US-02, US-03 · Ước tác động trước khi đổi giá",
+  "subtitle": "Tính lại các tuần trước như thể đã áp giá mới; chưa có tiền lệ thì đổi trước ở một tỉnh",
+  "codeLegend": ["FR", "mã yêu cầu ở bảng bên dưới"],
+  "lanes": [{"id":"P","name":"Chuyên viên giá"},{"id":"S","name":"Hệ thống (tự động)"},{"id":"F","name":"Trưởng nhóm · Tài chính"}],
+  "nodes": [
+    {"id":"s","lane":"P","row":0,"type":"start","title":"Bắt đầu: có phương án giá"},
+    {"id":"a","lane":"P","row":1,"type":"person","title":"Nhập phương án","sub":"giá mở cửa, giá/km theo tỉnh","code":"FR-04"},
+    {"id":"b","lane":"S","row":2,"type":"system","title":"Tính lại 8 tuần trước","sub":"doanh thu nếu không mất chuyến","code":"FR-05"},
+    {"id":"q","lane":"S","row":3,"type":"decision","title":"Có lần đổi giá tương tự?"},
+    {"id":"c","lane":"P","row":4,"type":"person","title":"Đổi trước ở một tỉnh","sub":"nếu Pháp chế cho phép","code":"FR-07"},
+    {"id":"d","lane":"S","row":4,"type":"system","title":"Ước chuyến mất từ lần trước","sub":"kèm khoảng sai số","code":"FR-06"},
+    {"id":"e","lane":"F","row":5,"type":"screen","title":"Duyệt phương án","sub":"bảng tác động theo tỉnh","code":"FR-08"},
+    {"id":"z","lane":"F","row":6,"type":"end","title":"Kết thúc: phương án đã duyệt"}
+  ],
+  "edges": [
+    {"from":"s","to":"a","out":"B","in":"T"},
+    {"from":"a","to":"b","out":"B","in":"T"},
+    {"from":"b","to":"q","out":"B","in":"T"},
+    {"from":"q","to":"d","out":"B","in":"T","label":"Có"},
+    {"from":"q","to":"c","out":"L","in":"T","label":"Không"},
+    {"from":"d","to":"e","out":"R","in":"T"},
+    {"from":"c","to":"e","out":"B","in":"L","dashed":true},
+    {"from":"e","to":"z","out":"B","in":"T"}
+  ] }

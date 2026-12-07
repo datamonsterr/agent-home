@@ -1,0 +1,9 @@
+name = "codex-5"
+harness = "codex"
+home = "~/.codex-5"
+binary = "codex"
+priority = 0
+cap = 2
+enabled = true
+pools = ["default"]
+pass_env = []

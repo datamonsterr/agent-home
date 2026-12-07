@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly restic backup of agent state
+
+[Service]
+Type=oneshot
+ExecStart=${AH_BIN_DIR}/agent-backup
+EnvironmentFile=-${XDG_CONFIG_HOME}/agent-home/backup.env
+Environment=PATH=${AH_BIN_DIR}:/usr/local/bin:/usr/bin
+Nice=19
+IOSchedulingClass=idle
+MemoryHigh=2G

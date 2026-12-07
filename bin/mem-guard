@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# mem-guard: watch memory pressure, warn early, freeze heavy build trees
+# before the kernel starts thrashing, resume them when pressure drops.
+#
+# Config: ~/.config/mem-guard/env (optional; overrides the thresholds below).
+# State:  $XDG_RUNTIME_DIR/mem-guard/frozen (one "pid start_time" per line).
+set -u
+
+# shellcheck disable=SC1091
+[ -f "$HOME/.config/mem-guard/env" ] && . "$HOME/.config/mem-guard/env"
+WARN_AVAIL_MB=${WARN_AVAIL_MB:-5000}
+CRIT_AVAIL_MB=${CRIT_AVAIL_MB:-2500}
+WARN_PSI=${WARN_PSI:-10}
+CRIT_PSI=${CRIT_PSI:-25}
+CALM_AVAIL_MB=${CALM_AVAIL_MB:-8000}
+CALM_PSI=${CALM_PSI:-3}
+INTERVAL=${INTERVAL:-2}
+WARN_COOLDOWN=${WARN_COOLDOWN:-300}
+FREEZE_COOLDOWN=${FREEZE_COOLDOWN:-10}
+CALM_HOLD=${CALM_HOLD:-30}
+# Top-level commands whose whole process tree gets frozen, youngest first.
+HEAVY_RE=${HEAVY_RE:-'^(cargo|rustc|npm|pnpm|bun|node|python3?|pytest|playwright|chrome|chrome-headless|go|tsc|vite|next-server)$'}
+
+STATE_DIR="${XDG_RUNTIME_DIR:-/tmp}/mem-guard"
+FROZEN="$STATE_DIR/frozen"
+mkdir -p "$STATE_DIR"; touch "$FROZEN"
+HOST=$(cat /proc/sys/kernel/hostname)
+
+# Local desktop + journal only; remote alerting is Beszel's job.
+notify() { # urgency title body
+  notify-send -u "$1" "$HOST: $2" "$3" 2>/dev/null || true
+  logger -t mem-guard -p "user.$([ "$1" = critical ] && echo crit || echo warning)" "$2: $3"
+}
+
+avail_mb() { awk '/^MemAvailable:/{print int($2/1024)}' /proc/meminfo; }
+swap_used_pct() { awk '/^SwapTotal:/{t=$2} /^SwapFree:/{f=$2} END{print (t?int((t-f)*100/t):0)}' /proc/meminfo; }
+psi_some() {
+  local v
+  v=$(awk '/^some/{split($2,a,"="); print int(a[2])}' /proc/pressure/memory 2>/dev/null)
+  echo "${v:-0}"
+}
+start_time() { awk '{print $22}' "/proc/$1/stat" 2>/dev/null; }
+
+descendants() {
+  local p
+  for p in $(pgrep -P "$1"); do echo "$p"; descendants "$p"; done
+}
+
+tree_rss_mb() {
+  local sum=0 p r
+  for p in "$1" $(descendants "$1"); do
+    r=$(awk '/^VmRSS:/{print $2}' "/proc/$p/status" 2>/dev/null); sum=$((sum + ${r:-0}))
+  done
+  echo $((sum / 1024))
+}
+
+is_frozen() { grep -q "^$1 " "$FROZEN"; }
+
+# Heavy processes whose parent is not itself heavy (tree roots), owned by us.
+pick_target() {
+  local best="" best_start=0 pid comm ppid pcomm st
+  while read -r pid comm; do
+    [[ "$comm" =~ $HEAVY_RE ]] || continue
+    ppid=$(awk '/^PPid:/{print $2}' "/proc/$pid/status" 2>/dev/null) || continue
+    pcomm=$(cat "/proc/$ppid/comm" 2>/dev/null)
+    [[ "$pcomm" =~ $HEAVY_RE ]] && continue
+    is_frozen "$pid" && continue
+    [ "$(tree_rss_mb "$pid")" -lt 300 ] && continue
+    st=$(start_time "$pid")
+    if [ -n "$st" ] && [ "$st" -gt "$best_start" ]; then best=$pid; best_start=$st; fi
+  done < <(ps -u "$(id -u)" -o pid=,comm=)
+  echo "$best"
+}
+
+freeze() {
+  local pid=$1 rss cmd desc=()
+  rss=$(tree_rss_mb "$pid")
+  cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | cut -c1-120)
+  kill -STOP "$pid" 2>/dev/null || return 1
+  mapfile -t desc < <(descendants "$pid")
+  [ "${#desc[@]}" -gt 0 ] && kill -STOP "${desc[@]}" 2>/dev/null || true
+  echo "$pid $(start_time "$pid")" >> "$FROZEN"
+  notify critical "memory critical, froze build" "pid $pid (${rss} MB): $cmd. Resumes when memory recovers. Resume now: kill -CONT -- \$(pgrep -g \$(ps -o pgid= $pid))"
+}
+
+resume_one() {
+  local pid st line desc=()
+  line=$(head -n1 "$FROZEN"); [ -z "$line" ] && return 1
+  read -r pid st <<<"$line"
+  sed -i '1d' "$FROZEN"
+  [ "$(start_time "$pid")" = "$st" ] || return 0  # process gone or pid reused
+  mapfile -t desc < <(descendants "$pid")
+  kill -CONT "$pid" 2>/dev/null || true
+  [ "${#desc[@]}" -gt 0 ] && kill -CONT "${desc[@]}" 2>/dev/null || true
+  notify normal "memory recovered, resumed build" "pid $pid resumed. $(wc -l < "$FROZEN") still frozen."
+}
+
+# On start, resume anything left frozen by a previous instance.
+trap 'while [ -s "$FROZEN" ]; do resume_one; done; exit 0' TERM INT
+while [ -s "$FROZEN" ]; do resume_one; done
+
+last_warn=0 last_freeze=0 calm_since=0
+while :; do
+  now=$(date +%s); a=$(avail_mb); p=$(psi_some); s=$(swap_used_pct)
+
+  if [ "$a" -lt "$CRIT_AVAIL_MB" ] || [ "$p" -ge "$CRIT_PSI" ]; then
+    calm_since=0
+    if [ $((now - last_freeze)) -ge "$FREEZE_COOLDOWN" ]; then
+      t=$(pick_target)
+      if [ -n "$t" ]; then freeze "$t"
+      elif [ $((now - last_warn)) -ge 60 ]; then
+        notify critical "memory critical" "avail ${a} MB, psi ${p}%, swap ${s}%. Nothing to freeze; earlyoom will kill."
+        last_warn=$now
+      fi
+      last_freeze=$now
+    fi
+  elif [ "$a" -lt "$WARN_AVAIL_MB" ] || [ "$p" -ge "$WARN_PSI" ]; then
+    calm_since=0
+    if [ $((now - last_warn)) -ge "$WARN_COOLDOWN" ]; then
+      notify normal "memory high" "avail ${a} MB, psi ${p}%, swap ${s}%. New heavy commands from agents are blocked."
+      last_warn=$now
+    fi
+  elif [ "$a" -ge "$CALM_AVAIL_MB" ] && [ "$p" -le "$CALM_PSI" ] && [ -s "$FROZEN" ]; then
+    [ "$calm_since" -eq 0 ] && calm_since=$now
+    if [ $((now - calm_since)) -ge "$CALM_HOLD" ]; then resume_one; calm_since=$now; fi
+  else
+    calm_since=0
+  fi
+  sleep "$INTERVAL"
+done

@@ -1,0 +1,10 @@
+[Unit]
+Description=Run agent-backup nightly
+
+[Timer]
+OnCalendar=*-*-* 03:30
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

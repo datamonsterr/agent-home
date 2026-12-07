@@ -1,0 +1,300 @@
+#!/usr/bin/env bash
+# Consistency tests for agent-home manifests, templates, skill bank, and dry-run safety.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$ROOT"
+
+fail=0
+pass() { printf '  PASS: %s\n' "$*"; }
+err()  { printf '  FAIL: %s\n' "$*" >&2; fail=$((fail + 1)); }
+
+echo "==> 1. Validate JSON files"
+b=$fail
+while IFS= read -r f; do
+  if ! jq empty "$f" 2>/dev/null; then err "invalid JSON: $f"; fi
+done < <(find manifest skills config -name '*.json' | sort)
+[ "$fail" -eq "$b" ] && pass "all static JSON files valid"
+
+echo "==> 2. Validate JSON templates render cleanly"
+b=$fail
+while IFS= read -r f; do
+  if ! HOME=/tmp/test-home AH_BIN_DIR=/tmp/test-home/.local/bin AH_SRC_DIR=/tmp/test-home/dev \
+     XDG_CONFIG_HOME=/tmp/test-home/.config XDG_DATA_HOME=/tmp/test-home/.local/share \
+     OPENROUTER_API_KEY=dummy CONTEXT7_API_KEY=dummy ZAI_API_KEY=dummy TYPESAFE_API_KEY=dummy \
+     OXIONAI_API_KEY=dummy HF_TOKEN=dummy CLOUDFLARE_ACCOUNT_ID=dummy CLOUDFLARE_API_TOKEN=dummy \
+     envsubst <"$f" | jq empty 2>/dev/null; then
+    err "template does not render to valid JSON: $f"
+  fi
+done < <(find config -name '*.json.tmpl' | sort)
+[ "$fail" -eq "$b" ] && pass "all *.json.tmpl templates render to valid JSON"
+
+echo "==> 3. Validate Python scripts compile"
+b=$fail
+python3 -m py_compile bin/cargo-target-prune || err "py_compile failed: bin/cargo-target-prune"
+[ "$fail" -eq "$b" ] && pass "Python helper scripts compile cleanly"
+
+echo "==> 4. Validate manifest/tools.json components and env vars"
+b=$fail
+while IFS= read -r c; do
+  [ -f "components/$c.sh" ] || err "manifest/tools.json references missing component: $c"
+done < <(jq -r '.tools[].component' manifest/tools.json | sort -u)
+
+env_example_vars=$(grep -E '^[A-Z0-9_]+=' .env.example | cut -d= -f1 | sort -u)
+while IFS= read -r v; do
+  [ -n "$v" ] || continue
+  grep -qx "$v" <<<"$env_example_vars" || err "env var $v from manifests missing in .env.example"
+done < <(jq -r '(.tools[]?.env[]?, .servers[]?.env[]?)' manifest/tools.json manifest/mcp.json | sort -u)
+[ "$fail" -eq "$b" ] && pass "tool components and manifest env vars match .env.example"
+
+echo "==> 5. Validate skills/manifest.json vs skills/bank/"
+b=$fail
+# Every vendor skill must exist on disk with SKILL.md
+while IFS= read -r row; do
+  name=$(jq -r .name <<<"$row")
+  action=$(jq -r .action <<<"$row")
+  case "$action" in
+    vendor)
+      p=$(jq -r .path <<<"$row")
+      lic=$(jq -r '.license // ""' <<<"$row")
+      up=$(jq -r '.upstream // ""' <<<"$row")
+      [ -f "$p/SKILL.md" ] || err "vendor skill $name missing $p/SKILL.md"
+      if [ -z "$lic" ] || [ "$lic" = "unspecified" ]; then
+        err "vendor skill $name has missing or unspecified license"
+      elif [ "$lic" != "owner-authored" ]; then
+        if [ ! -f "$p/LICENSE" ] && [ ! -f "$p/LICENSE.txt" ]; then
+          err "third-party vendor skill $name ($lic) missing LICENSE or LICENSE.txt in $p"
+        fi
+      fi
+      case "$name" in
+        cavecrew|investigate-first|lean-build|migration|safe-refactor|surgical-patch|verify-and-stop)
+          [ "$up" = "https://github.com/JuliusBrussee/caveman" ] || err "caveman skill $name has unexpected upstream: $up"
+          [ -f "$p/LICENSE" ] || err "caveman vendor skill $name missing LICENSE in $p"
+          [ -f "$p/NOTICE" ] || err "caveman vendor skill $name missing NOTICE in $p"
+          [ -f "$p/LICENSE-MIT" ] || err "caveman vendor skill $name missing LICENSE-MIT in $p"
+          ;;
+        ui-styling)
+          [ -f "$p/LICENSE-MIT" ] || err "ui-styling missing LICENSE-MIT for MIT skill text"
+          [ -f "$p/LICENSE.txt" ] || err "ui-styling missing LICENSE.txt for Apache-2.0 canvas-design derivative"
+          [ -f "$p/canvas-fonts/InstrumentSerif-OFL.txt" ] || err "ui-styling missing canvas-fonts/InstrumentSerif-OFL.txt"
+          [[ "$lic" == *MIT* && "$lic" == *Apache-2.0* && "$lic" == *OFL-1.1* ]] || err "ui-styling manifest license must reflect MIT, Apache-2.0, and OFL-1.1 (got: $lic)"
+          ;;
+      esac
+      ;;
+    fetch)
+      u=$(jq -r .upstream <<<"$row")
+      r=$(jq -r .ref <<<"$row")
+      [[ "$u" == https://* ]] || err "fetch skill $name has invalid upstream: $u"
+      [[ "$r" =~ ^[0-9a-f]{40}$ ]] || err "fetch skill $name ref is not a pinned 40-char commit SHA: $r"
+      ;;
+    bot-local)
+      while IFS= read -r bp; do
+        [ -f "$bp/SKILL.md" ] || err "bot-local skill $name missing $bp/SKILL.md"
+      done < <(jq -r '.paths[]' <<<"$row")
+      ;;
+    installer)
+      [ -n "$(jq -r '.installer // ""' <<<"$row")" ] || err "installer skill $name missing installer field"
+      ;;
+    *)
+      err "unknown skill action for $name: $action"
+      ;;
+  esac
+done < <(jq -c '.skills[]' skills/manifest.json)
+
+# Every directory in skills/bank/ must be listed as a vendor skill in manifest.json
+manifest_vendor_paths=$(jq -r '.skills[] | select(.action=="vendor") | .path' skills/manifest.json | sort)
+for d in skills/bank/*/; do
+  d=${d%/}
+  grep -qx "$d" <<<"$manifest_vendor_paths" || err "orphan directory in skills/bank not in manifest: $d"
+done
+# Restricted Remotion skill must not be vendored
+[ ! -d "skills/bank/remotion-best-practices" ] || err "remotion-best-practices must not be vendored under skills/bank/"
+[ "$fail" -eq "$b" ] && pass "skills/manifest.json, notices, and skills/bank/ are 100% consistent"
+
+echo "==> 6. Validate setup.sh --list and --dry-run in clean HOME"
+./setup.sh --list >/dev/null || err "setup.sh --list failed"
+tmp_home=$(mktemp -d)
+trap 'rm -rf "$tmp_home"' EXIT
+HOME="$tmp_home" XDG_CONFIG_HOME="$tmp_home/.config" XDG_DATA_HOME="$tmp_home/.local/share" \
+  ./setup.sh --dry-run >/dev/null || err "setup.sh --dry-run failed"
+HOME="$tmp_home" XDG_CONFIG_HOME="$tmp_home/.config" XDG_DATA_HOME="$tmp_home/.local/share" \
+  ./setup.sh --only backup,tts --dry-run >/dev/null || err "setup.sh --only backup,tts --dry-run failed"
+before_fail=$fail
+for target in \
+  "$tmp_home/.claude/settings.json" \
+  "$tmp_home/.claude/CLAUDE.md" \
+  "$tmp_home/.codex/config.toml" \
+  "$tmp_home/.config/so/config.toml" \
+  "$tmp_home/.config/tokenimum/config.toml" \
+  "$tmp_home/.config/otherskill/otherskill.config.json" \
+  "$tmp_home/.config/systemd/user" \
+  "$tmp_home/.local/bin/mem-guard" \
+  "$tmp_home/.local/bin/agent-backup" \
+  "$tmp_home/.gemini/GEMINI.md"; do
+  [ -e "$target" ] && err "setup.sh --dry-run wrote target path: $target"
+done
+[ "$fail" -eq "$before_fail" ] && pass "setup.sh --dry-run succeeded cleanly without writing target configs"
+
+echo "==> 7. Validate components/skills.sh pinned-SHA fetch behavior (regression check)"
+b=$fail
+skills_dry=$(HOME="$tmp_home" XDG_CONFIG_HOME="$tmp_home/.config" XDG_DATA_HOME="$tmp_home/.local/share" \
+  ./setup.sh --only skills --dry-run 2>&1) || err "setup.sh --only skills --dry-run failed"
+if grep -Eq 'add github:[^ ]+ .*--ref [0-9a-f]{40}' <<<"$skills_dry"; then
+  err "components/skills.sh passes 40-char commit SHAs directly to otherskill add github: --ref (git clone --branch rejects commit SHAs)"
+fi
+if ! grep -Eq 'git .*fetch .*https://github.com/remotion-dev/skills [0-9a-f]{40}' <<<"$skills_dry"; then
+  err "components/skills.sh dry-run does not show pinned git fetch for remotion-best-practices"
+fi
+# Exercise real local git checkout + stub otherskill import + cleanup + idempotent rerun
+fx_root=$(mktemp -d)
+fx_repo="$fx_root/upstream"
+fx_home="$fx_root/home"
+fx_bin="$fx_root/bin"
+fx_cache_base="$fx_root/tmp"
+mkdir -p "$fx_repo/skills/demo" "$fx_home/.local/share/otherskill/bank" "$fx_bin" "$fx_cache_base"
+printf 'MIT License\n' >"$fx_repo/LICENSE"
+printf -- '---\nname: demo\ndescription: fixture\n---\n' >"$fx_repo/skills/demo/SKILL.md"
+git -C "$fx_repo" init --quiet
+git -C "$fx_repo" -c user.name=test -c user.email=test@example.com add .
+git -C "$fx_repo" -c user.name=test -c user.email=test@example.com commit --quiet -m "init"
+fx_sha=$(git -C "$fx_repo" rev-parse HEAD)
+cat >"$fx_bin/otherskill" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+src=$2; cat_id=$4; home_dir=$6
+dst="$home_dir/.local/share/otherskill/bank/$cat_id/$(basename "$src")--stub"
+mkdir -p "$dst"
+cp -r "$src"/. "$dst"/
+STUB
+chmod +x "$fx_bin/otherskill"
+mkdir -p "$fx_root/repo/skills"
+jq -n --arg up "$fx_repo" --arg ref "$fx_sha" \
+  '{skills:[{name:"demo",action:"fetch",categories:["testing"],upstream:$up,subpath:"skills/demo",ref:$ref,license:"MIT"}]}' \
+  >"$fx_root/repo/skills/manifest.json"
+# shellcheck disable=SC2016
+env PATH="$fx_bin:$PATH" HOME="$fx_home" XDG_CONFIG_HOME="$fx_home/.config" \
+  XDG_DATA_HOME="$fx_home/.local/share" TMPDIR="$fx_cache_base" AH_ROOT="$fx_root/repo" DRY_RUN=0 \
+  bash -c 'set -euo pipefail; . "$1/lib/common.sh"; . "$1/components/skills.sh"; main' _ "$ROOT" >/dev/null \
+  || err "components/skills.sh fixture fetch failed"
+[ -f "$fx_home/.local/share/otherskill/bank/testing/demo--stub/SKILL.md" ] || err "fixture skill SKILL.md not imported"
+[ -f "$fx_home/.local/share/otherskill/bank/testing/demo--stub/LICENSE" ] || err "fixture skill missing copied root LICENSE"
+[ -z "$(ls -A "$fx_cache_base")" ] || err "components/skills.sh leaked temp fetch cache dir in TMPDIR"
+# shellcheck disable=SC2016
+rerun_out=$(env PATH="$fx_bin:$PATH" HOME="$fx_home" XDG_CONFIG_HOME="$fx_home/.config" \
+  XDG_DATA_HOME="$fx_home/.local/share" TMPDIR="$fx_cache_base" AH_ROOT="$fx_root/repo" DRY_RUN=0 \
+  bash -c 'set -euo pipefail; . "$1/lib/common.sh"; . "$1/components/skills.sh"; main' _ "$ROOT" 2>&1)
+grep -q '0 skill installs queued' <<<"$rerun_out" || err "components/skills.sh fixture rerun was not idempotent"
+rm -rf "$fx_root"
+[ "$fail" -eq "$b" ] && pass "components/skills.sh fetches pinned commit SHAs, preserves root LICENSE, cleans temp cache, and reruns idempotently"
+
+echo "==> 8. Validate OtherSkill manifest pin and config placement (regression check)"
+b=$fail
+os_ver=$(jq -r '.tools[] | select(.name=="otherskill") | .version' manifest/tools.json)
+os_chk=$(jq -r '.tools[] | select(.name=="otherskill") | .check' manifest/tools.json)
+[ "$os_ver" = "2b42cf41dd14ca784b8d0774b6d2ee853920c141" ] \
+  || err "manifest/tools.json otherskill version must be 2b42cf41dd14ca784b8d0774b6d2ee853920c141 (got: $os_ver)"
+[[ "$os_chk" == *"rev-parse HEAD"* ]] \
+  || err "manifest/tools.json otherskill check must use rev-parse HEAD (got: $os_chk)"
+grep -q 'place_otherskill_config' components/otherskill.sh \
+  || err "components/otherskill.sh does not use place_otherskill_config"
+grep -q 'place_otherskill_config' components/orca-bots.sh \
+  || err "components/orca-bots.sh does not use place_otherskill_config"
+
+os_root=$(mktemp -d)
+os_home="$os_root/home"
+mkdir -p "$os_home/.config" "$os_home/.local/share"
+os_dest="$os_home/.config/otherskill/otherskill.config.json"
+os_dest_empty="$os_home/.config/otherskill/empty-cf.json"
+os_dest_cf="$os_home/.config/otherskill/with-cf.json"
+os_dest_dry="$os_home/.config/otherskill/dry-run.json"
+os_dest_bot="$os_home/.orca/bots/designer/otherskill.config.json"
+
+run_place_otherskill() {
+  local cf_mode=$1 dry=$2 force=$3 tmpl=$4 dest=$5
+  # shellcheck disable=SC2016
+  local cmd='set -euo pipefail; . "$1/lib/common.sh"; place_otherskill_config "$2" "$3" 0600'
+  if [ "$cf_mode" = "unset" ]; then
+    env -u CLOUDFLARE_ACCOUNT_ID HOME="$os_home" XDG_CONFIG_HOME="$os_home/.config" \
+      XDG_DATA_HOME="$os_home/.local/share" AH_ROOT="$ROOT" DRY_RUN="$dry" FORCE="$force" \
+      bash -c "$cmd" _ "$ROOT" "$tmpl" "$dest"
+  else
+    env CLOUDFLARE_ACCOUNT_ID="$cf_mode" HOME="$os_home" XDG_CONFIG_HOME="$os_home/.config" \
+      XDG_DATA_HOME="$os_home/.local/share" AH_ROOT="$ROOT" DRY_RUN="$dry" FORCE="$force" \
+      bash -c "$cmd" _ "$ROOT" "$tmpl" "$dest"
+  fi
+}
+
+# DRY_RUN=1 writes nothing
+run_place_otherskill unset 1 0 "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest_dry" >/dev/null \
+  || err "place_otherskill_config DRY_RUN=1 failed"
+[ ! -e "$os_dest_dry" ] || err "place_otherskill_config DRY_RUN=1 wrote $os_dest_dry"
+
+# Unset CLOUDFLARE_ACCOUNT_ID strips cloudflare fallback, enforces 0600, and is idempotent
+run_place_otherskill unset 0 0 "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest" >/dev/null \
+  || err "place_otherskill_config with unset CLOUDFLARE_ACCOUNT_ID failed"
+if [ -f "$os_dest" ]; then
+  jq empty "$os_dest" 2>/dev/null || err "rendered otherskill config is invalid JSON"
+  jq -e '[.fallback[]? | select(.provider == "cloudflare")] | length == 0' "$os_dest" >/dev/null 2>&1 \
+    || err "rendered otherskill config still has cloudflare fallback when CLOUDFLARE_ACCOUNT_ID is unset"
+  jq -e '[.. | objects | select(has("accountId") and (.accountId == "" or .accountId == null))] | length == 0' "$os_dest" >/dev/null 2>&1 \
+    || err "rendered otherskill config contains empty accountId when CLOUDFLARE_ACCOUNT_ID is unset"
+  [ "$(stat -c '%a' "$os_dest")" = "600" ] \
+    || err "otherskill config mode expected 600, got $(stat -c '%a' "$os_dest")"
+  os_rerun=$(run_place_otherskill unset 0 0 "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest" 2>&1) \
+    || err "place_otherskill_config rerun failed"
+  grep -q 'unchanged' <<<"$os_rerun" || err "place_otherskill_config rerun was not idempotent (expected unchanged)"
+  [ ! -e "$os_dest.agent-home" ] || err "place_otherskill_config rerun wrote unexpected .agent-home sidecar"
+else
+  err "place_otherskill_config did not create $os_dest"
+fi
+
+# Empty CLOUDFLARE_ACCOUNT_ID="" also strips cloudflare fallback
+run_place_otherskill "" 0 0 "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest_empty" >/dev/null \
+  || err "place_otherskill_config with empty CLOUDFLARE_ACCOUNT_ID failed"
+jq -e '[.fallback[]? | select(.provider == "cloudflare")] | length == 0' "$os_dest_empty" >/dev/null 2>&1 \
+  || err "rendered otherskill config still has cloudflare fallback when CLOUDFLARE_ACCOUNT_ID is empty"
+
+# Set CLOUDFLARE_ACCOUNT_ID preserves cloudflare fallback with that accountId
+run_place_otherskill "00000000000000000000000000000000" 0 0 "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest_cf" >/dev/null \
+  || err "place_otherskill_config with synthetic CLOUDFLARE_ACCOUNT_ID failed"
+if [ -f "$os_dest_cf" ]; then
+  jq empty "$os_dest_cf" 2>/dev/null || err "rendered otherskill config (with CF) is invalid JSON"
+  jq -e '.fallback[] | select(.provider == "cloudflare" and .accountId == "00000000000000000000000000000000")' "$os_dest_cf" >/dev/null 2>&1 \
+    || err "rendered otherskill config missing cloudflare fallback with expected accountId"
+  [ "$(stat -c '%a' "$os_dest_cf")" = "600" ] \
+    || err "otherskill config (with CF) mode expected 600, got $(stat -c '%a' "$os_dest_cf")"
+else
+  err "place_otherskill_config did not create $os_dest_cf"
+fi
+
+# DRY_RUN=1 against an existing differing file writes no sidecar or backup
+run_place_otherskill "00000000000000000000000000000000" 1 0 "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest" >/dev/null \
+  || err "place_otherskill_config DRY_RUN=1 on existing file failed"
+[ ! -e "$os_dest.agent-home" ] || err "place_otherskill_config DRY_RUN=1 wrote $os_dest.agent-home"
+
+# Differing existing file writes .agent-home sidecar with FORCE=0 and replaces with backup on FORCE=1
+run_place_otherskill "00000000000000000000000000000000" 0 0 "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest" >/dev/null 2>&1 \
+  || err "place_otherskill_config sidecar check failed"
+[ -f "$os_dest.agent-home" ] || err "place_otherskill_config did not write .agent-home sidecar when existing file differed"
+[ "$(stat -c '%a' "$os_dest.agent-home")" = "600" ] \
+  || err "otherskill sidecar mode expected 600, got $(stat -c '%a' "$os_dest.agent-home")"
+run_place_otherskill "00000000000000000000000000000000" 0 1 "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest" >/dev/null 2>&1 \
+  || err "place_otherskill_config FORCE=1 overwrite failed"
+jq -e '.fallback[] | select(.provider == "cloudflare" and .accountId == "00000000000000000000000000000000")' "$os_dest" >/dev/null 2>&1 \
+  || err "place_otherskill_config FORCE=1 did not update $os_dest"
+compgen -G "$os_dest.agent-home-bak.*" >/dev/null || err "place_otherskill_config FORCE=1 did not create backup"
+
+# Bot template works identically via orca-bots placement path
+run_place_otherskill unset 0 0 "$ROOT/config/orca/bots/designer/otherskill.config.json.tmpl" "$os_dest_bot" >/dev/null \
+  || err "place_otherskill_config failed for bot template"
+jq -e '[.fallback[]? | select(.provider == "cloudflare")] | length == 0' "$os_dest_bot" >/dev/null 2>&1 \
+  || err "bot otherskill config still has cloudflare fallback when CLOUDFLARE_ACCOUNT_ID is unset"
+
+rm -rf "$os_root"
+[ "$fail" -eq "$b" ] && pass "OtherSkill manifest pin and config placement behave cleanly"
+
+if [ "$fail" -gt 0 ]; then
+  echo "FAILED with $fail error(s)" >&2
+  exit 1
+fi
+echo "ALL CONSISTENCY TESTS PASSED"

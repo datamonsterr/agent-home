@@ -1,0 +1,33 @@
+# Managed by agent-home (config/codex/config.toml.tmpl).
+# Codex keeps writing state into this file (projects trust, hooks.state,
+# notices), so setup.sh only writes it when absent; otherwise it drops
+# config.toml.agent-home next to it for a manual merge.
+# Hooks live in hooks.json and are installed by tokenimum (`tkm init`),
+# OtherSkill (`otherskill setup`) and Orca. MCP `so` is added by `so install`.
+
+# Workers run unattended with full access.
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
+approvals_reviewer = "auto_review"
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
+service_tier = "default"
+
+[mcp_servers.context7]
+url = "https://mcp.context7.com/mcp"
+
+[tui]
+fullscreen_transcript = true
+show_tooltips = true
+notifications = true
+theme = "catppuccin-macchiato"
+terminal_title = ["activity", "thread-name", "project-name"]
+
+[features]
+memories = true
+
+[notice]
+hide_rate_limit_model_nudge = true
+
+[projects."${AH_SRC_DIR}"]
+trust_level = "trusted"

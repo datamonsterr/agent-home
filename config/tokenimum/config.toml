@@ -1,0 +1,10 @@
+preset = "balanced"
+
+[decide]
+enabled = false
+
+[ui]
+
+[ui.web]
+enabled = true
+bind = "127.0.0.1:7879"

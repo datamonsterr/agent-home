@@ -1,0 +1,282 @@
+{
+  "file": "Example-mece-tree.xlsx",
+  "title": "Ví dụ cây MECE — Phân tích lạm dụng mã khuyến mãi đơn hàng (mẫu tổng hợp)",
+  "purpose": "Xác định các kịch bản lạm dụng mã giảm giá đơn hàng mẫu, tiêu chí phân biệt dựa trên dữ liệu và danh sách câu hỏi mở (QnA).",
+  "scope": "Ví dụ tổng hợp cho mẫu thương mại điện tử giả định. Chỉ mô tả kịch bản và cách kiểm chứng; quyết định xử lý thuộc chủ quy trình.",
+  "status": "Nháp",
+  "updated": "01/12/2026",
+  "owner": "Product Owner",
+  "verdicts": [
+    ["Có bằng chứng cứng", "GREEN"],
+    ["Chưa có bằng chứng cứng", "YELLOW"],
+    ["Không phải gian lận", "GREY"]
+  ],
+  "w5": [
+    {
+      "id": "W1",
+      "dim": "What",
+      "q": "Cơ chế ưu đãi đang chi trả cho sự kiện nào?",
+      "a": "Mã giảm giá đơn hàng mẫu (tối đa <NGUONG_GIAM_GIA> mỗi đơn đủ điều kiện).",
+      "conf": "✓ Đã xác nhận",
+      "src": "SRC-01",
+      "gap": ""
+    },
+    {
+      "id": "W2",
+      "dim": "Who",
+      "q": "Ai hưởng lợi, ai trả chi phí, ai cần phối hợp?",
+      "a": "Người đặt hàng hoặc đối tác giao nhận tạo đơn giả; ngân sách khuyến mãi chịu chi phí.",
+      "conf": "~ Suy luận",
+      "src": "SRC-01",
+      "gap": "Q-01"
+    },
+    {
+      "id": "W3",
+      "dim": "When",
+      "q": "Khi nào hành vi dễ phát sinh nhất?",
+      "a": "Trong khung giờ cao điểm chiến dịch hoặc ngay trước mốc chốt chu kỳ thưởng.",
+      "conf": "~ Suy luận",
+      "src": "SRC-02",
+      "gap": ""
+    },
+    {
+      "id": "W4",
+      "dim": "Where",
+      "q": "Kênh hoặc khu vực nào cho phép áp dụng mã?",
+      "a": "Ứng dụng di động và web công khai trên toàn bộ vùng giao hàng tiêu chuẩn.",
+      "conf": "✓ Đã xác nhận",
+      "src": "SRC-01",
+      "gap": ""
+    },
+    {
+      "id": "W5",
+      "dim": "Why",
+      "q": "Động cơ kinh tế của hành vi là gì?",
+      "a": "Chiết khấu vượt chi phí tạo đơn hoặc hoàn tiền chênh lệch sau khi nhận ưu đãi.",
+      "conf": "~ Suy luận",
+      "src": "SRC-02",
+      "gap": "Q-02"
+    }
+  ],
+  "principles": [
+    {
+      "id": "FP-01",
+      "claim": "Mọi đơn hoàn tất đều có hàng hóa thực sự được giao cho người mua độc lập.",
+      "type": "Giả định",
+      "keep": "Bỏ",
+      "why": "Trạng thái đơn hoàn tất chỉ phản ánh sự kiện hệ thống, không chứng minh hàng thực.",
+      "kill": "So khớp log giao nhận độc lập và bằng chứng nhận hàng.",
+      "used": "C0"
+    },
+    {
+      "id": "FP-02",
+      "claim": "Một tài khoản ứng với một khách hàng duy nhất.",
+      "type": "Giả định",
+      "keep": "Cần kiểm",
+      "why": "Một người có thể đăng ký nhiều tài khoản trên cùng thiết bị hoặc nguồn thanh toán.",
+      "kill": "Đối chiếu dấu vân tay thiết bị và thẻ/ví thanh toán.",
+      "used": "C1"
+    },
+    {
+      "id": "FP-03",
+      "claim": "Chi phí ưu đãi chỉ phát sinh khi đơn vượt qua cổng thanh toán và ghi nhận hoàn tất.",
+      "type": "Quy định / hợp đồng",
+      "keep": "Giữ làm nguyên lý",
+      "why": "Luồng kế toán chỉ hạch toán mã giảm giá cho đơn trạng thái hoàn tất.",
+      "kill": "Kiểm tra điều kiện kích hoạt hạch toán khuyến mãi.",
+      "used": "C0"
+    }
+  ],
+  "m5": [
+    {
+      "m": "Man",
+      "q": "Ai có thể phối hợp tạo đơn hưởng ưu đãi?",
+      "a": "Một cá nhân tạo nhiều tài khoản hoặc người mua thông đồng với điểm giao nhận.",
+      "why": ["Giới hạn mã theo tài khoản thay vì danh tính thực", "Thiếu kiểm tra liên kết tài khoản ở bước thanh toán"],
+      "root": "Cơ chế giới hạn lượt dùng chỉ bám vào mã tài khoản đơn lẻ.",
+      "conf": "~ Suy luận",
+      "used": "C1"
+    },
+    {
+      "m": "Method",
+      "q": "Bản ghi bị giả lập hay giao dịch được dàn dựng?",
+      "a": "Đơn được đặt và xác nhận nhận hàng nội bộ hoặc hoàn trả ngay sau khi nhận mã.",
+      "why": ["Xác nhận nhận hàng không cần bằng chứng độc lập", "Chính sách hoàn tiền không thu hồi ưu đãi"],
+      "root": "Khoảng trống giữa xác nhận giao hàng và kiểm tra thực nhận.",
+      "conf": "~ Suy luận",
+      "used": "C2"
+    },
+    {
+      "m": "Machine",
+      "q": "Hệ thống nào ghi nhận sự kiện và công cụ nào làm sai lệch?",
+      "a": "Trình giả lập thiết bị hoặc tự động hóa tạo nhiều tài khoản mới.",
+      "why": ["Không chặn trình giả lập ở bước áp mã"],
+      "root": "Thiếu tín hiệu toàn vẹn thiết bị tại thời điểm áp mã.",
+      "conf": "? Chưa biết",
+      "used": "C1.1"
+    },
+    {
+      "m": "Measure",
+      "q": "Nguồn độc lập thứ hai nào đối chiếu được?",
+      "a": "Log vận chuyển, địa chỉ giao thực tế và lịch sử thanh toán.",
+      "why": ["Dữ liệu vận chuyển chưa nối trực tiếp vào bộ lọc khuyến mãi"],
+      "root": "Thiếu đối chiếu chéo giữa hệ thống đơn hàng và vận chuyển.",
+      "conf": "~ Suy luận",
+      "used": "C2"
+    },
+    {
+      "m": "Milieu",
+      "q": "Bối cảnh nào làm chi phí lạm dụng thấp nhất?",
+      "a": "Nhóm sản phẩm giá trị nhỏ gần ngưỡng tối thiểu của mã giảm giá.",
+      "why": ["Tỷ lệ chiết khấu trên giá trị đơn cao nhất sát ngưỡng tối thiểu"],
+      "root": "Cấu trúc ngưỡng tối thiểu tạo điểm tối ưu cho chia nhỏ đơn.",
+      "conf": "✓ Đã xác nhận",
+      "used": "C2.1"
+    }
+  ],
+  "tree": {
+    "q": "Đơn hàng áp mã này có người mua độc lập thực sự nhận hàng không?",
+    "lens": "What",
+    "ce": "Mọi đơn hoàn tất chỉ rơi vào một trong hai trạng thái: có hoặc không có giao nhận thực tế cho người mua độc lập.",
+    "me": "Nếu vừa trùng danh tính vừa bất thường giao nhận, ưu tiên nhánh không có giao nhận thực (C2) trước.",
+    "options": [
+      {
+        "a": "Có giao nhận thực tế",
+        "test": "Log vận chuyển xác nhận giao thành công tại địa chỉ khớp và có bằng chứng nhận hàng.",
+        "q": "Tài khoản đặt hàng có độc lập với người hưởng lợi trước đó không?",
+        "lens": "Man",
+        "ce": "Tài khoản hoặc hoàn toàn độc lập, hoặc dùng chung tín hiệu danh tính/thiết bị/thanh toán với tài khoản đã dùng mã.",
+        "options": [
+          {
+            "a": "Độc lập hoàn toàn",
+            "test": "Không trùng thiết bị, nguồn thanh toán hay cụm địa chỉ vượt ngưỡng <NGUONG_TRUNG>.",
+            "code": "N1",
+            "name": "Khách hàng hợp lệ dùng mã",
+            "verdict": "Không phải gian lận",
+            "evidence": "Giao nhận xác thực và không có liên kết tài khoản bất thường.",
+            "review": "Chờ duyệt",
+            "note": "Nhánh đối chứng hợp lệ."
+          },
+          {
+            "a": "Liên kết nhiều tài khoản",
+            "test": "Trùng dấu vân tay thiết bị, phương thức thanh toán hoặc cụm địa chỉ vượt <NGUONG_TRUNG>.",
+            "q": "Có dấu hiệu công cụ tự động / giả lập thiết bị không?",
+            "lens": "Machine",
+            "ce": "Hoặc có tín hiệu giả lập/tự động hóa, hoặc thao tác thủ công trên nhiều tài khoản.",
+            "options": [
+              {
+                "a": "Có tín hiệu giả lập / tự động",
+                "test": "Cờ toàn vẹn thiết bị thất bại hoặc tốc độ tạo đơn vượt <NGUONG_TOC_DO>.",
+                "code": "M1a",
+                "name": "Tạo tài khoản hàng loạt bằng công cụ",
+                "verdict": "Có bằng chứng cứng",
+                "evidence": "Tín hiệu thiết bị giả lập kèm trùng nguồn thanh toán hoặc địa chỉ.",
+                "review": "Chờ duyệt",
+                "note": ""
+              },
+              {
+                "a": "Thao tác thủ công nhiều tài khoản",
+                "test": "Thiết bị hợp lệ nhưng dùng chung địa chỉ/thẻ vượt ngưỡng cá nhân.",
+                "code": "M1b",
+                "name": "Lách giới hạn lượt bằng tài khoản phụ",
+                "verdict": "Chưa có bằng chứng cứng",
+                "evidence": "Trùng địa chỉ hoặc thẻ nhưng cần phân biệt với hộ gia đình dùng chung.",
+                "review": "Chờ duyệt",
+                "note": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "a": "Không có giao nhận thực tế hoặc bị dàn dựng",
+        "test": "Không có bằng chứng giao hàng độc lập, hoặc đơn bị hủy/hoàn ngay sau khi ghi nhận ưu đãi.",
+        "q": "Sự bất thường xảy ra ở khâu xác nhận giao hàng hay khâu hoàn hủy sau đơn?",
+        "lens": "Method",
+        "ce": "Một đơn không có giao nhận thực hoặc bị đóng giả ở bước giao, hoặc bị hoàn trả để giữ lại giá trị ưu đãi.",
+        "options": [
+          {
+            "a": "Đóng hoàn tất không giao hàng",
+            "test": "Thời gian giao bất khả thi (<NGUONG_TG_GIAO>) hoặc tọa độ giao không khớp địa chỉ nhận.",
+            "code": "R1",
+            "name": "Đơn ảo xác nhận khống",
+            "verdict": "Có bằng chứng cứng",
+            "evidence": "Tọa độ và thời gian giao mâu thuẫn vật lý với tuyến giao hàng.",
+            "review": "Chờ duyệt",
+            "note": ""
+          },
+          {
+            "a": "Hoàn trả / hủy sau khi nhận ưu đãi",
+            "test": "Đơn tách nhỏ sát ngưỡng tối thiểu và hoàn tiền trong vòng <NGUONG_HOAN> sau khi mã đã giải ngân.",
+            "code": "R2",
+            "name": "Trục lợi hoàn hủy giữ ưu đãi",
+            "verdict": "Chưa có bằng chứng cứng",
+            "evidence": "Chuỗi đặt-hoàn lặp lại theo đúng ngưỡng mã nhưng cần loại trừ lỗi hàng hóa thật.",
+            "review": "Chờ duyệt",
+            "note": ""
+          }
+        ]
+      }
+    ]
+  },
+  "qna_groups": ["Dữ liệu & Log", "Chính sách ưu đãi"],
+  "roles": ["Data Engineering", "Risk Ops", "Product"],
+  "qna": [
+    {
+      "id": "Q-01",
+      "group": "Dữ liệu & Log",
+      "q": "Hệ thống có lưu tín hiệu toàn vẹn thiết bị tại bước áp mã không?",
+      "who": "Data Engineering",
+      "prio": "Cao",
+      "asked": false,
+      "know": "~ Hiện mới có log ở bước đăng ký tài khoản.",
+      "impact": "Quyết định có tách được nhánh M1a tự động hay phải chuyển kiểm tra thủ công.",
+      "leaves": ["M1a", "M1b"],
+      "answer": "",
+      "etype": "Log / dữ liệu hệ thống",
+      "src": "SRC-02",
+      "by": "",
+      "date": "",
+      "note": ""
+    },
+    {
+      "id": "Q-02",
+      "group": "Chính sách ưu đãi",
+      "q": "Khi đơn hoàn một phần, ưu đãi có được thu hồi theo tỷ lệ không?",
+      "who": "Product",
+      "prio": "Trung bình",
+      "asked": false,
+      "know": "? Chưa có tài liệu xác nhận hành vi hiện tại.",
+      "impact": "Xác định nhánh R2 còn khả năng tạo chênh lệch kinh tế hay không.",
+      "leaves": ["R2"],
+      "answer": "",
+      "etype": "Tài liệu / quy định",
+      "src": "SRC-01",
+      "by": "",
+      "date": "",
+      "note": ""
+    }
+  ],
+  "qna_blank": 10,
+  "source_types": ["Nội bộ (mẫu)", "Công khai"],
+  "sources": [
+    {
+      "id": "SRC-01",
+      "name": "Thể lệ chiến dịch khuyến mãi mẫu",
+      "desc": "Tài liệu giả định mô tả điều kiện áp mã và giới hạn lượt dùng.",
+      "url": "",
+      "type": "Nội bộ (mẫu)",
+      "status": "Đã đọc",
+      "date": "01/12/2026"
+    },
+    {
+      "id": "SRC-02",
+      "name": "Lược đồ sự kiện đơn hàng & vận chuyển mẫu",
+      "desc": "Tài liệu giả định mô tả các trường dữ liệu đơn hàng, thiết bị và giao nhận.",
+      "url": "",
+      "type": "Nội bộ (mẫu)",
+      "status": "Đã đọc",
+      "date": "01/12/2026"
+    }
+  ]
+}

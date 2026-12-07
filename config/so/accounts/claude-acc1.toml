@@ -1,0 +1,8 @@
+name = "claude-acc1"
+harness = "claude"
+home = "~/.claude"
+binary = "claude"
+priority = 0
+cap = 2
+enabled = true
+pools = ["default"]

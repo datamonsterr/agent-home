@@ -1,0 +1,11 @@
+{
+  "servers": [
+    {
+      "name": "tts",
+      "command": "${AH_SRC_DIR}/tts-server/.venv/bin/python",
+      "args": [
+        "${AH_SRC_DIR}/tts-server/mcp_server.py"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "file": "Brief-<chu-de>.docx",
+  "title": "<Chủ đề>: <câu kết luận / đề xuất>",
+  "subtitle": "Brief 1–2 trang · <dd/mm/yyyy> · <người viết>",
+  "footer": "Brief <chủ đề>",
+  "blocks": [
+    { "kv": [["Câu hỏi", "<How might we …>", "Người quyết", "<tên / vai>"], ["Cần quyết", "<chọn A/B/C, cấp nguồn lực, đi tiếp hay dừng>", "Hạn", "<dd/mm/yyyy>"]] },
+    { "h1": "1. Đề xuất" },
+    { "guide": "Viết trước tiên nhưng hoàn thiện sau cùng. 3 câu: làm gì, vì sao, cần gì từ người đọc." },
+    { "p": "**Đề xuất:** <làm gì>. **Vì sao:** <lý do mạnh nhất, có số>. **Cần:** <quyết định / nguồn lực / người>." },
+    { "h1": "2. Vấn đề và điều đã biết" },
+    { "bullets": ["**Vấn đề:** <ai gặp khó gì, tốn bao nhiêu>", "**Insight:** <điều mới nhận ra, thứ làm ý tưởng này khác>"] },
+    { "table": { "header": ["#", "Bằng chứng", "Nguồn", "Loại"], "widths": [6, 56, 26, 12], "rows": [["E1", "<...>", "<...>", "[F]"], ["E2", "<...>", "<...>", "[A]"]] } },
+    { "h1": "3. Các phương án" },
+    { "guide": "3–5 phương án sau khi gom ý. Luôn có 'giữ nguyên'. ICE lấy từ workbook brainstorm nếu có." },
+    { "table": { "header": ["Phương án", "Ý tưởng", "Được", "Mất / rủi ro", "ICE"], "widths": [14, 32, 20, 24, 10], "rows": [["A. Giữ nguyên", "<...>", "<...>", "<...>", "—"], ["B. <...>", "<...>", "<...>", "<...>", "<n>"], ["C. <...>", "<...>", "<...>", "<...>", "<n>"]] } },
+    { "h1": "4. Giả định cần kiểm và phép thử" },
+    { "table": { "header": ["Giả định rủi ro nhất", "Phép thử rẻ nhất", "Ngưỡng thành công", "Thời gian"], "widths": [32, 32, 20, 16], "rows": [["<...>", "<landing page / phỏng vấn / fake door>", "<...>", "<n ngày>"]] } },
+    { "h1": "5. Bước tiếp theo" },
+    { "table": { "header": ["Việc", "Ai", "Hạn"], "widths": [60, 20, 20], "rows": [["<...>", "<...>", "<dd/mm>"]] } }
+  ]
+}

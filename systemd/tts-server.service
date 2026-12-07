@@ -1,0 +1,14 @@
+[Unit]
+Description=Local VieNeu-TTS HTTP service (127.0.0.1:8765)
+After=network.target
+
+[Service]
+WorkingDirectory=%h/dev/tts-server
+Environment=PYTHONUNBUFFERED=1 TTS_PORT=8765 VIENEU_MAX_STREAMS=4
+ExecStart=%h/dev/tts-server/.venv/bin/python server.py
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

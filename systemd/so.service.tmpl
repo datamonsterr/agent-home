@@ -1,0 +1,13 @@
+[Unit]
+Description=SO supervisor and web UI
+After=network.target
+
+[Service]
+Environment=PATH=${AH_BIN_DIR}:${HOME}/.cargo/bin:${HOME}/.bun/bin:${HOME}/.local/share/otherskill/bin:${HOME}/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-${XDG_CONFIG_HOME}/so/supervisor.env
+ExecStart=${AH_BIN_DIR}/so --config-dir ${XDG_CONFIG_HOME}/so daemon --foreground
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

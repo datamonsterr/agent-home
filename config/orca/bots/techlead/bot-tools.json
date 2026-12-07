@@ -1,0 +1,19 @@
+{
+  "servers": [
+    {
+      "name": "context7",
+      "url": "https://mcp.context7.com/mcp"
+    },
+    {
+      "name": "cloudflare",
+      "url": "https://mcp.cloudflare.com/mcp"
+    },
+    {
+      "name": "tts",
+      "command": "${AH_SRC_DIR}/tts-server/.venv/bin/python",
+      "args": [
+        "${AH_SRC_DIR}/tts-server/mcp_server.py"
+      ]
+    }
+  ]
+}

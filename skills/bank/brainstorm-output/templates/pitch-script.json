@@ -1,0 +1,30 @@
+{
+  "file": "Pitch-<chu-de>.docx",
+  "title": "Kịch bản pitch: <tên ý tưởng>",
+  "subtitle": "<người trình bày> · <khán giả> · <n> phút + <n> phút hỏi đáp",
+  "footer": "Pitch <tên ý tưởng>",
+  "blocks": [
+    { "kv": [["Khán giả", "<ai, họ quan tâm gì nhất>", "Thời lượng", "<n> phút"], ["Mục tiêu", "<sau buổi này họ làm gì>", "Đề nghị (ask)", "<duyệt / ngân sách / người / pilot>"]] },
+    { "label": "Thông điệp chính" },
+    { "p": "**<Một câu người nghe phải nhớ khi ra khỏi phòng.>**" },
+    { "guide": "Mỗi slide: tiêu đề là một câu kết luận, lời thoại 30–60 giây, một con số hoặc hình. Tổng thời gian khớp khung giờ. Đề nghị nói rõ ở slide cuối và nhắc lại ở slide 1." },
+    { "h1": "Kịch bản theo slide" },
+    { "table": { "header": ["#", "Slide (tiêu đề = kết luận)", "Nói gì", "Hình / số liệu", "Giây"], "widths": [5, 23, 42, 20, 10], "rows": [
+      ["1", "Hook: <con số hoặc câu chuyện gây chú ý>", "<lời thoại>", "<...>", "30"],
+      ["2", "Vấn đề: <ai mất gì>", "<...>", "<số liệu thiệt hại>", "45"],
+      ["3", "Bằng chứng: <vì sao tin là thật>", "<...>", "<trích dẫn, dữ liệu>", "45"],
+      ["4", "Vì sao bây giờ", "<...>", "<...>", "30"],
+      ["5", "Giải pháp: <người dùng được gì>", "<...>", "<hình luồng>", "60"],
+      ["6", "Minh hoạ / demo", "<một ca từ đầu đến cuối>", "<ảnh màn hình>", "60"],
+      ["7", "Kết quả kỳ vọng", "<KPI, mục tiêu, guardrail>", "<bảng chỉ số>", "45"],
+      ["8", "Lộ trình và nguồn lực", "<mốc, cổng quyết định, người>", "<timeline>", "45"],
+      ["9", "Rủi ro và cách giảm", "<2–3 rủi ro lớn nhất>", "<...>", "30"],
+      ["10", "Đề nghị: <ask cụ thể>", "<nhắc thông điệp chính, nói rõ cần gì, khi nào>", "<...>", "30"]
+    ] } },
+    { "h1": "Câu hỏi dự kiến" },
+    { "guide": "Liệt kê 5–8 câu khó nhất khán giả sẽ hỏi (chi phí, rủi ro, vì sao không làm X, đo thế nào). Mỗi câu một câu trả lời 2 dòng và số liệu dự phòng." },
+    { "table": { "header": ["Câu hỏi", "Trả lời ngắn", "Số liệu / slide dự phòng"], "widths": [34, 40, 26], "rows": [["<...>", "<...>", "<...>"]] } },
+    { "h1": "Chuẩn bị" },
+    { "bullets": ["Tập nói với đồng hồ; cắt slide nếu vượt giờ, không nói nhanh hơn.", "Mang bản in một trang (brief) để lại sau buổi.", "Biết trước ai trong phòng sẽ phản đối và vì sao."] }
+  ]
+}

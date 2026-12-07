@@ -1,0 +1,9 @@
+[Unit]
+Description=Prune bounded Cargo incremental cache
+
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+WorkingDirectory=%h
+ExecStart=%h/.local/bin/cargo-target-prune --apply

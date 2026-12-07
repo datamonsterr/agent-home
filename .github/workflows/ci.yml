@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run shellcheck
+        run: |
+          shellcheck -x \
+            setup.sh \
+            lib/common.sh \
+            components/*.sh \
+            bin/agent-backup \
+            bin/mem-guard \
+            config/claude/hooks/*.sh \
+            tests/*.sh \
+            .githooks/pre-commit
+
+  consistency:
+    name: Manifest & Skill Bank Consistency
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run consistency tests
+        run: bash tests/test_consistency.sh
+
+  dry-run-containers:
+    name: Dry-run (${{ matrix.distro }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: ubuntu
+            image: ubuntu:24.04
+            prep: apt-get update && apt-get install -y --no-install-recommends bash curl jq gettext-base ca-certificates
+          - distro: archlinux
+            image: archlinux:latest
+            prep: pacman -Sy --noconfirm bash curl jq gettext ca-certificates
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install minimal runtime deps
+        run: ${{ matrix.prep }}
+      - name: Run setup.sh --dry-run in clean HOME
+        run: |
+          TMP_HOME=$(mktemp -d)
+          HOME="$TMP_HOME" XDG_CONFIG_HOME="$TMP_HOME/.config" XDG_DATA_HOME="$TMP_HOME/.local/share" \
+            ./setup.sh --dry-run
+          HOME="$TMP_HOME" XDG_CONFIG_HOME="$TMP_HOME/.config" XDG_DATA_HOME="$TMP_HOME/.local/share" \
+            ./setup.sh --only backup,tts --dry-run
+          test -z "$(ls -A "$TMP_HOME")"
+
+  gitleaks:
+    name: Secret Scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks
+        run: |
+          curl -fsSL https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
+            | tar -xz -C /usr/local/bin gitleaks
+      - name: Scan full git history
+        run: gitleaks detect --source . --config .gitleaks.toml --redact --verbose

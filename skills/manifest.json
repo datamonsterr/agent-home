@@ -1,0 +1,1420 @@
+{
+  "_doc": "Unified skill bank manifest. `vendor` skills live in skills/bank/<name>; `fetch` skills are pulled by OtherSkill from upstream at the pinned ref; `installer` skills are placed by their parent tool; `bot-local` skills live under config/orca/bots/<bot>/skills/ and are restored by components/orca-bots.sh.",
+  "skills": [
+    {
+      "name": "5w1h-analysis",
+      "action": "vendor",
+      "categories": [
+        "business-analyst"
+      ],
+      "path": "skills/bank/5w1h-analysis",
+      "upstream": "https://github.com/fzfclee/consulting-skills",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "analyze-mece-tree",
+      "action": "vendor",
+      "categories": [
+        "business-analyst"
+      ],
+      "path": "skills/bank/analyze-mece-tree",
+      "upstream": "",
+      "license": "owner-authored"
+    },
+    {
+      "name": "android-manual-testing",
+      "action": "bot-local",
+      "categories": [],
+      "paths": [
+        "config/orca/bots/tester/skills/android-manual-testing"
+      ],
+      "upstream": "",
+      "license": "owner-authored"
+    },
+    {
+      "name": "animate",
+      "action": "vendor",
+      "categories": [
+        "frontend/ui-ux"
+      ],
+      "path": "skills/bank/animate",
+      "upstream": "",
+      "license": "MIT"
+    },
+    {
+      "name": "animation-performance",
+      "action": "vendor",
+      "categories": [
+        "frontend/ui-ux"
+      ],
+      "path": "skills/bank/animation-performance",
+      "upstream": "",
+      "license": "MIT"
+    },
+    {
+      "name": "architect",
+      "action": "vendor",
+      "categories": [
+        "backend",
+        "management"
+      ],
+      "path": "skills/bank/architect",
+      "upstream": "",
+      "license": "MIT"
+    },
+    {
+      "name": "architecture-decision-records",
+      "action": "vendor",
+      "categories": [
+        "backend",
+        "management"
+      ],
+      "path": "skills/bank/architecture-decision-records",
+      "upstream": "https://github.com/affaan-m/ECC",
+      "license": "MIT"
+    },
+    {
+      "name": "ask-why-ba",
+      "action": "vendor",
+      "categories": [
+        "business-analyst"
+      ],
+      "path": "skills/bank/ask-why-ba",
+      "upstream": "https://github.com/ba-zone",
+      "license": "MIT"
+    },
+    {
+      "name": "brainstorm-output",
+      "action": "vendor",
+      "categories": [
+        "business-analyst",
+        "management"
+      ],
+      "path": "skills/bank/brainstorm-output",
+      "upstream": "",
+      "license": "owner-authored"
+    },
+    {
+      "name": "brainstorming",
+      "action": "vendor",
+      "categories": [
+        "management"
+      ],
+      "path": "skills/bank/brainstorming",
+      "upstream": "https://github.com/obra/superpowers",
+      "license": "MIT"
+    },
+    {
+      "name": "cavecrew",
+      "action": "vendor",
+      "categories": [
+        "management"
+      ],
+      "path": "skills/bank/cavecrew",
+      "upstream": "https://github.com/JuliusBrussee/caveman",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "chatbot-flow-design",
+      "action": "vendor",
+      "categories": [
+        "frontend/ui-ux"
+      ],
+      "path": "skills/bank/chatbot-flow-design",
+      "upstream": "https://github.com/rampstackco/claude-skills",
+      "license": "MIT"
+    },
+    {
+      "name": "choreograph",
+      "action": "vendor",
+      "categories": [
+        "frontend/ui-ux"
+      ],
+      "path": "skills/bank/choreograph",
+      "upstream": "",
+      "license": "MIT"
+    },
+    {
+      "name": "coding-guidelines",
+      "action": "fetch",
+      "categories": [
+        "backend/rust"
+      ],
+      "upstream": "https://github.com/actionbook/rust-skills",
+      "subpath": "skills/coding-guidelines",
+      "ref": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94",
+      "license": "unspecified"
+    },
+    {
+      "name": "colab-gpu",
+      "action": "installer",
+      "categories": [],
+      "installer": "orca plugin install vzxxbacq.colab",
+      "upstream": "https://github.com/stablyai/orca",
+      "license": "Proprietary / Orca plugin"
+    },
+    {
+      "name": "conventional-commits",
+      "action": "vendor",
+      "categories": [
+        "management"
+      ],
+      "path": "skills/bank/conventional-commits",
+      "upstream": "https://github.com/dgalarza/agent-skills",
+      "license": "MIT"
+    },
+    {
+      "name": "create-prd",
+      "action": "vendor",
+      "categories": [
+        "business-analyst"
+      ],
+      "path": "skills/bank/create-prd",
+      "upstream": "",
+      "license": "MIT"
+    },
+    {
+      "name": "design-context",
+      "action": "vendor",
+      "categories": [
+        "frontend/ui-ux"
+      ],
+      "path": "skills/bank/design-context",
+      "upstream": "",
+      "license": "owner-authored"
+    },
+    {
+      "name": "design-system",
+      "action": "vendor",
+      "categories": [
+        "frontend/ui-ux"
+      ],
+      "path": "skills/bank/design-system",
+      "upstream": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+      "license": "MIT"
+    },
+    {
+      "name": "design-taste-frontend",
+      "action": "fetch",
+      "categories": [
+        "frontend/ui-ux"
+      ],
+      "upstream": "https://github.com/Leonxlnx/taste-skill",
+      "subpath": "skills/taste-skill",
+      "ref": "6010f91a9935f1c167dfc500fb1a475681892e6b",
+      "license": "MIT"
+    },
+    {
+      "name": "dispatching-parallel-agents",
+      "action": "vendor",
+      "categories": [
+        "management"
+      ],
+      "path": "skills/bank/dispatching-parallel-agents",
+      "upstream": "https://github.com/obra/superpowers",
+      "license": "MIT"
+    },
+    {
+      "name": "docker-compose",
+      "action": "fetch",
+      "categories": [
+        "devops"
+      ],
+      "upstream": "https://github.com/sickn33/antigravity-awesome-skills",
+      "subpath": "skills/docker-compose",
+      "ref": "8bda5fa7264cafe8259fc8212550d13bf690bfb0",
+      "license": "MIT"
+    },
+    {
+      "name": "docker-expert",
+      "action": "fetch",
+      "categories": [
+        "devops"
+      ],
+      "upstream": "https://github.com/sickn33/antigravity-awesome-skills",
+      "subpath": "skills/docker-expert",
+      "ref": "8bda5fa7264cafe8259fc8212550d13bf690bfb0",
+      "license": "MIT"
+    },
+    {
+      "name": "domain-modeling",
+      "action": "vendor",
+      "categories": [
+        "management"
+      ],
+      "path": "skills/bank/domain-modeling",
+      "upstream": "https://github.com/mattpocock/skills",
+      "license": "MIT"
+    },
+    {
+      "name": "domain-web",
+      "action": "fetch",
+      "categories": [
+        "backend/rust"
+      ],
+      "upstream": "https://github.com/actionbook/rust-skills",
+      "subpath": "skills/domain-web",
+      "ref": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94",
+      "license": "unspecified"
+    },
+    {
+      "name": "e2e-testing-patterns",
+      "action": "fetch",
+      "categories": [
+        "testing"
+      ],
+      "upstream": "https://github.com/wshobson/agents",
+      "subpath": "plugins/developer-essentials/skills/e2e-testing-patterns",
+      "ref": "0874a27b17a22e2b7c2e2bcd725768e0803cad06",
+      "license": "MIT"
+    },
+    {
+      "name": "eas-app-stores",
+      "action": "fetch",
+      "categories": [
+        "devops",
+        "frontend/react"
+      ],
+      "upstream": "https://github.com/expo/skills",
+      "subpath": "plugins/expo/skills/eas-app-stores",
+      "ref": "0d035556e37737de83199d8e623641bad7a7cced",
+      "license": "MIT"
+    },
+    {
+      "name": "eas-observe",
+      "action": "fetch",
+      "categories": [
+        "frontend/react",
+        "testing"
+      ],
+      "upstream": "https://github.com/expo/skills",
+      "subpath": "plugins/expo/skills/eas-observe",
+      "ref": "0d035556e37737de83199d8e623641bad7a7cced",
+      "license": "MIT"
+    },
+    {
+      "name": "eas-simulator",
+      "action": "fetch",
+      "categories": [
+        "testing"
+      ],
+      "upstream": "https://github.com/expo/skills",
+      "subpath": "plugins/expo/skills/eas-simulator",
+      "ref": "0d035556e37737de83199d8e623641bad7a7cced",
+      "license": "MIT"
+    },
+    {
+      "name": "eas-update",
+      "action": "fetch",
+      "categories": [
+        "devops"
+      ],
+      "upstream": "https://github.com/expo/skills",
+      "subpath": "plugins/expo/skills/eas-update",
+      "ref": "0d035556e37737de83199d8e623641bad7a7cced",
+      "license": "MIT"
+    },
+    {
+      "name": "eas-workflows",
+      "action": "fetch",
+      "categories": [
+        "devops"
+      ],
+      "upstream": "https://github.com/expo/skills",
+      "subpath": "plugins/expo/skills/eas-workflows",
+      "ref": "0d035556e37737de83199d8e623641bad7a7cced",
+      "license": "MIT"
+    },
+    {
+      "name": "executing-plans",
+      "action": "vendor",
+      "categories": [
+        "management"
+      ],
+      "path": "skills/bank/executing-plans",
+      "upstream": "https://github.com/obra/superpowers",
+      "license": "MIT"
+    },
+    {
+      "name": "expo-animation",
+      "action": "fetch",
+      "categories": [
+        "frontend/react",
+        "frontend/ui-ux"
+      ],
+      "upstream": "https://github.com/expo/skills",
+      "subpath": "plugins/expo/skills/expo-animation",
+      "ref": "0d035556e37737de83199d8e623641bad7a7cced",
+      "license": "MIT"
+    },
+    {
+      "name": "expo-data-fetching",
+      "action": "fetch",
+      "categories": [
+        "frontend/react"
+      ],
+      "upstream": "https://github.com/expo/skills",
+      "subpath": "plugins/expo/skills/expo-data-fetching",
+      "ref": "0d035556e37737de83199d8e623641bad7a7cced",
+      "license": "MIT"
+    },
+    {
+      "name": "expo-design-system",
+      "action": "fetch",
+      "categories": [
+        "frontend/ui-ux"
+      ],
+      "upstream": "https://github.com/expo/skills",
+      "subpath": "plugins/expo/skills/expo-design-system",
+      "ref": "0d035556e37737de83199d8e623641bad7a7cced",
+      "license": "MIT"
+    },
+    {
+      "name": "expo-dev-client",
+      "action": "fetch",
+      "categories": [
+        "devops"
+      ],
+      "upstream": "https://github.com/expo/skills",
+      "subpath": "plugins/expo/skills/expo-dev-client",
+      "ref": "0d035556e37737de83199d8e623641bad7a7cced",
+      "license": "MIT"
+    },
+    {
+      "name": "expo-native-ui",
+      "action": "fetch",
+      "categories": [
+        "frontend/react",
+        "frontend/ui-ux"
+      ],
+      "upstream": "https://github.com/expo/skills",
+      "subpath": "plugins/expo/skills/expo-native-ui",
+      "ref": "0d035556e37737de83199d8e623641bad7a7cced",
+      "license": "MIT"
+    },
+    {
+      "name": "expo-overview",
+      "action": "fetch",
+      "categories": [
+        "frontend/react"
+      ],
+      "upstream": "https://github.com/expo/skills",
+      "subpath": "plugins/expo/skills/expo-overview",
+      "ref": "0d035556e37737de83199d8e623641bad7a7cced",
+      "license": "MIT"
+    },
+    {
+      "name": "expo-project-structure",
+      "action": "fetch",
+      "categories": [
+        "frontend/react"
+      ],
+      "upstream": "https://github.com/expo/skills",
+      "subpath": "plugins/expo/skills/expo-project-structure",
+      "ref": "0d035556e37737de83199d8e623641bad7a7cced",
+      "license": "MIT"
+    },
+    {
+      "name": "expo-router",
+      "action": "fetch",
+      "categories": [
+        "frontend/react"
+      ],
+      "upstream": "https://github.com/expo/skills",
+      "subpath": "plugins/expo/skills/expo-router",
+      "ref": "0d035556e37737de83199d8e623641bad7a7cced",
+      "license": "MIT"
+    },
+    {
+      "name": "expo-ui",
+      "action": "fetch",
+      "categories": [
+        "frontend/react",
+        "frontend/ui-ux"
+      ],
+      "upstream": "https://github.com/expo/skills",
+      "subpath": "plugins/expo/skills/expo-ui",
+      "ref": "0d035556e37737de83199d8e623641bad7a7cced",
+      "license": "MIT"
+    },
+    {
+      "name": "expo-upgrade",
+      "action": "fetch",
+      "categories": [
+        "frontend/react"
+      ],
+      "upstream": "https://github.com/expo/skills",
+      "subpath": "plugins/expo/skills/expo-upgrade",
+      "ref": "0d035556e37737de83199d8e623641bad7a7cced",
+      "license": "MIT"
+    },
+    {
+      "name": "file-delivery",
+      "action": "bot-local",
+      "categories": [],
+      "paths": [
+        "config/orca/bots/slidemaker/skills/file-delivery"
+      ],
+      "upstream": "",
+      "license": "owner-authored"
+    },
+    {
+      "name": "find-animation-opportunities",
+      "action": "vendor",
+      "categories": [
+        "frontend/ui-ux"
+      ],
+      "path": "skills/bank/find-animation-opportunities",
+      "upstream": "",
+      "license": "MIT"
+    },
+    {
+      "name": "finishing-a-development-branch",
+      "action": "vendor",
+      "categories": [
+        "management"
+      ],
+      "path": "skills/bank/finishing-a-development-branch",
+      "upstream": "https://github.com/obra/superpowers",
+      "license": "MIT"
+    },
+    {
+      "name": "first-principles",
+      "action": "vendor",
+      "categories": [
+        "business-analyst"
+      ],
+      "path": "skills/bank/first-principles",
+      "upstream": "https://github.com/tjboudreaux/cc-thinking-skills",
+      "license": "MIT"
+    },
+    {
+      "name": "frontend-design",
+      "action": "vendor",
+      "categories": [
+        "frontend/ui-ux"
+      ],
+      "path": "skills/bank/frontend-design",
+      "upstream": "https://github.com/anthropics/skills",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "frontend-slides",
+      "action": "vendor",
+      "categories": [
+        "frontend/storytelling"
+      ],
+      "path": "skills/bank/frontend-slides",
+      "upstream": "https://github.com/affaan-m/ECC",
+      "license": "MIT"
+    },
+    {
+      "name": "gestures",
+      "action": "vendor",
+      "categories": [
+        "frontend/ui-ux"
+      ],
+      "path": "skills/bank/gestures",
+      "upstream": "",
+      "license": "MIT"
+    },
+    {
+      "name": "github-actions",
+      "action": "fetch",
+      "categories": [
+        "devops"
+      ],
+      "upstream": "https://github.com/sickn33/antigravity-awesome-skills",
+      "subpath": "skills/github-actions",
+      "ref": "8bda5fa7264cafe8259fc8212550d13bf690bfb0",
+      "license": "MIT"
+    },
+    {
+      "name": "github-actions-templates",
+      "action": "fetch",
+      "categories": [
+        "devops"
+      ],
+      "upstream": "https://github.com/wshobson/agents",
+      "subpath": "plugins/cicd-automation/skills/github-actions-templates",
+      "ref": "0874a27b17a22e2b7c2e2bcd725768e0803cad06",
+      "license": "MIT"
+    },
+    {
+      "name": "grill-me",
+      "action": "vendor",
+      "categories": [
+        "management"
+      ],
+      "path": "skills/bank/grill-me",
+      "upstream": "https://github.com/mattpocock/skills",
+      "license": "MIT"
+    },
+    {
+      "name": "grill-with-docs",
+      "action": "vendor",
+      "categories": [
+        "management"
+      ],
+      "path": "skills/bank/grill-with-docs",
+      "upstream": "https://github.com/mattpocock/skills",
+      "license": "MIT"
+    },
+    {
+      "name": "grilling",
+      "action": "vendor",
+      "categories": [
+        "management"
+      ],
+      "path": "skills/bank/grilling",
+      "upstream": "https://github.com/mattpocock/skills",
+      "license": "MIT"
+    },
+    {
+      "name": "handoff",
+      "action": "vendor",
+      "categories": [
+        "management"
+      ],
+      "path": "skills/bank/handoff",
+      "upstream": "https://github.com/mattpocock/skills",
+      "license": "MIT"
+    },
+    {
+      "name": "hyperresearch",
+      "action": "bot-local",
+      "categories": [],
+      "paths": [
+        "config/orca/bots/researcher/skills/hyperresearch"
+      ],
+      "upstream": "",
+      "license": "owner-authored"
+    },
+    {
+      "name": "investigate-first",
+      "action": "vendor",
+      "categories": [
+        "management",
+        "testing"
+      ],
+      "path": "skills/bank/investigate-first",
+      "upstream": "https://github.com/JuliusBrussee/caveman",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "javascript-testing-patterns",
+      "action": "fetch",
+      "categories": [
+        "testing"
+      ],
+      "upstream": "https://github.com/wshobson/agents",
+      "subpath": "plugins/javascript-typescript/skills/javascript-testing-patterns",
+      "ref": "0874a27b17a22e2b7c2e2bcd725768e0803cad06",
+      "license": "MIT"
+    },
+    {
+      "name": "lean-build",
+      "action": "vendor",
+      "categories": [
+        "backend",
+        "management"
+      ],
+      "path": "skills/bank/lean-build",
+      "upstream": "https://github.com/JuliusBrussee/caveman",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "m06-error-handling",
+      "action": "fetch",
+      "categories": [
+        "backend/rust"
+      ],
+      "upstream": "https://github.com/actionbook/rust-skills",
+      "subpath": "skills/m06-error-handling",
+      "ref": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94",
+      "license": "unspecified"
+    },
+    {
+      "name": "m07-concurrency",
+      "action": "fetch",
+      "categories": [
+        "backend/rust"
+      ],
+      "upstream": "https://github.com/actionbook/rust-skills",
+      "subpath": "skills/m07-concurrency",
+      "ref": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94",
+      "license": "unspecified"
+    },
+    {
+      "name": "machine-cleanup",
+      "action": "vendor",
+      "categories": [
+        "devops",
+        "management"
+      ],
+      "path": "skills/bank/machine-cleanup",
+      "upstream": "",
+      "license": "owner-authored"
+    },
+    {
+      "name": "make-interfaces-feel-better",
+      "action": "vendor",
+      "categories": [
+        "frontend/storytelling",
+        "frontend/ui-ux"
+      ],
+      "path": "skills/bank/make-interfaces-feel-better",
+      "upstream": "https://github.com/affaan-m/ECC",
+      "license": "MIT"
+    },
+    {
+      "name": "mece-issue-tree",
+      "action": "vendor",
+      "categories": [
+        "business-analyst"
+      ],
+      "path": "skills/bank/mece-issue-tree",
+      "upstream": "https://github.com/santos-sanz/lifeskills",
+      "license": "MIT"
+    },
+    {
+      "name": "migration",
+      "action": "vendor",
+      "categories": [
+        "backend",
+        "devops",
+        "management"
+      ],
+      "path": "skills/bank/migration",
+      "upstream": "https://github.com/JuliusBrussee/caveman",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "monorepo-management",
+      "action": "fetch",
+      "categories": [
+        "devops"
+      ],
+      "upstream": "https://github.com/wshobson/agents",
+      "subpath": "plugins/developer-essentials/skills/monorepo-management",
+      "ref": "0874a27b17a22e2b7c2e2bcd725768e0803cad06",
+      "license": "MIT"
+    },
+    {
+      "name": "motion-foundations",
+      "action": "vendor",
+      "categories": [
+        "frontend/storytelling",
+        "frontend/ui-ux"
+      ],
+      "path": "skills/bank/motion-foundations",
+      "upstream": "https://github.com/affaan-m/ECC",
+      "license": "MIT"
+    },
+    {
+      "name": "mvp-techstack",
+      "action": "vendor",
+      "categories": [
+        "backend",
+        "frontend/ui-ux",
+        "management"
+      ],
+      "path": "skills/bank/mvp-techstack",
+      "upstream": "",
+      "license": "owner-authored"
+    },
+    {
+      "name": "orca-artifacts",
+      "action": "installer",
+      "categories": [],
+      "installer": "orca-ide (built-in)",
+      "upstream": "https://github.com/stablyai/orca",
+      "license": "Proprietary / Orca"
+    },
+    {
+      "name": "orca-cli",
+      "action": "installer",
+      "categories": [],
+      "installer": "orca-ide (built-in)",
+      "upstream": "https://github.com/stablyai/orca",
+      "license": "Proprietary / Orca"
+    },
+    {
+      "name": "orca-computer-use",
+      "action": "installer",
+      "categories": [],
+      "installer": "orca-ide (built-in)",
+      "upstream": "https://github.com/stablyai/orca",
+      "license": "Proprietary / Orca"
+    },
+    {
+      "name": "orchestration",
+      "action": "installer",
+      "categories": [],
+      "installer": "orca-ide (built-in)",
+      "upstream": "https://github.com/stablyai/orca",
+      "license": "Proprietary / Orca"
+    },
+    {
+      "name": "outcome-roadmap",
+      "action": "vendor",
+      "categories": [
+        "business-analyst",
+        "management"
+      ],
+      "path": "skills/bank/outcome-roadmap",
+      "upstream": "",
+      "license": "MIT"
+    },
+    {
+      "name": "pitch-deck-writing",
+      "action": "vendor",
+      "categories": [
+        "business-analyst",
+        "frontend/storytelling"
+      ],
+      "path": "skills/bank/pitch-deck-writing",
+      "upstream": "",
+      "license": "owner-authored"
+    },
+    {
+      "name": "pnpm",
+      "action": "fetch",
+      "categories": [
+        "devops"
+      ],
+      "upstream": "https://github.com/antfu/skills",
+      "subpath": "skills/pnpm",
+      "ref": "feb0f3aba6566426f12230e7fc7a10d97c1293bb",
+      "license": "MIT"
+    },
+    {
+      "name": "postgresql-table-design",
+      "action": "fetch",
+      "categories": [
+        "backend"
+      ],
+      "upstream": "https://github.com/wshobson/agents",
+      "subpath": "plugins/database-design/skills/postgresql-table-design",
+      "ref": "0874a27b17a22e2b7c2e2bcd725768e0803cad06",
+      "license": "MIT"
+    },
+    {
+      "name": "prd-writing",
+      "action": "vendor",
+      "categories": [
+        "business-analyst"
+      ],
+      "path": "skills/bank/prd-writing",
+      "upstream": "",
+      "license": "owner-authored"
+    },
+    {
+      "name": "pre-mortem",
+      "action": "vendor",
+      "categories": [
+        "management"
+      ],
+      "path": "skills/bank/pre-mortem",
+      "upstream": "",
+      "license": "MIT"
+    },
+    {
+      "name": "principle-prove-it-works",
+      "action": "vendor",
+      "categories": [
+        "testing"
+      ],
+      "path": "skills/bank/principle-prove-it-works",
+      "upstream": "",
+      "license": "MIT"
+    },
+    {
+      "name": "prioritization-frameworks",
+      "action": "vendor",
+      "categories": [
+        "business-analyst"
+      ],
+      "path": "skills/bank/prioritization-frameworks",
+      "upstream": "",
+      "license": "MIT"
+    },
+    {
+      "name": "project-report",
+      "action": "vendor",
+      "categories": [
+        "business-analyst",
+        "management"
+      ],
+      "path": "skills/bank/project-report",
+      "upstream": "",
+      "license": "owner-authored"
+    },
+    {
+      "name": "qa-environment-setup",
+      "action": "bot-local",
+      "categories": [],
+      "paths": [
+        "config/orca/bots/tester/skills/qa-environment-setup"
+      ],
+      "upstream": "",
+      "license": "owner-authored"
+    },
+    {
+      "name": "qa-report",
+      "action": "bot-local",
+      "categories": [],
+      "paths": [
+        "config/orca/bots/tester/skills/qa-report"
+      ],
+      "upstream": "",
+      "license": "owner-authored"
+    },
+    {
+      "name": "react-native-architecture",
+      "action": "fetch",
+      "categories": [
+        "frontend/react"
+      ],
+      "upstream": "https://github.com/wshobson/agents",
+      "subpath": "plugins/frontend-mobile-development/skills/react-native-architecture",
+      "ref": "0874a27b17a22e2b7c2e2bcd725768e0803cad06",
+      "license": "MIT"
+    },
+    {
+      "name": "receiving-code-review",
+      "action": "vendor",
+      "categories": [
+        "testing"
+      ],
+      "path": "skills/bank/receiving-code-review",
+      "upstream": "https://github.com/obra/superpowers",
+      "license": "MIT"
+    },
+    {
+      "name": "remotion-best-practices",
+      "action": "fetch",
+      "categories": [
+        "frontend/react",
+        "frontend/storytelling"
+      ],
+      "upstream": "https://github.com/remotion-dev/skills",
+      "license": "Remotion-License (source-available)",
+      "subpath": "skills/remotion-best-practices",
+      "ref": "95b307d6c8b2de01548b5c8f8a1e396c18c83bbd"
+    },
+    {
+      "name": "requesting-code-review",
+      "action": "vendor",
+      "categories": [
+        "testing"
+      ],
+      "path": "skills/bank/requesting-code-review",
+      "upstream": "https://github.com/obra/superpowers",
+      "license": "MIT"
+    },
+    {
+      "name": "return-files",
+      "action": "bot-local",
+      "categories": [],
+      "paths": [
+        "config/orca/bots/designer/skills/return-files",
+        "config/orca/bots/product-owner/skills/return-files",
+        "config/orca/bots/slidemaker/skills/return-files",
+        "config/orca/bots/techlead/skills/return-files"
+      ],
+      "upstream": "",
+      "license": "owner-authored"
+    },
+    {
+      "name": "review-animations",
+      "action": "vendor",
+      "categories": [
+        "frontend/ui-ux"
+      ],
+      "path": "skills/bank/review-animations",
+      "upstream": "",
+      "license": "MIT"
+    },
+    {
+      "name": "rqm-sheet",
+      "action": "vendor",
+      "categories": [
+        "business-analyst"
+      ],
+      "path": "skills/bank/rqm-sheet",
+      "upstream": "",
+      "license": "owner-authored"
+    },
+    {
+      "name": "rust-async-patterns",
+      "action": "fetch",
+      "categories": [
+        "backend/rust"
+      ],
+      "upstream": "https://github.com/wshobson/agents",
+      "subpath": "plugins/systems-programming/skills/rust-async-patterns",
+      "ref": "0874a27b17a22e2b7c2e2bcd725768e0803cad06",
+      "license": "MIT"
+    },
+    {
+      "name": "rust-best-practices",
+      "action": "fetch",
+      "categories": [
+        "backend/rust"
+      ],
+      "upstream": "https://github.com/apollographql/skills",
+      "subpath": "skills/rust-best-practices",
+      "ref": "f9843dce86b1a561e3bfbb024e65c28a6cbbe38c",
+      "license": "MIT"
+    },
+    {
+      "name": "rust-pro",
+      "action": "fetch",
+      "categories": [
+        "backend/rust"
+      ],
+      "upstream": "https://github.com/sickn33/antigravity-awesome-skills",
+      "subpath": "skills/rust-pro",
+      "ref": "8bda5fa7264cafe8259fc8212550d13bf690bfb0",
+      "license": "MIT"
+    },
+    {
+      "name": "rust-worktree-builds",
+      "action": "vendor",
+      "categories": [
+        "backend",
+        "backend/rust"
+      ],
+      "path": "skills/bank/rust-worktree-builds",
+      "upstream": "",
+      "license": "owner-authored"
+    },
+    {
+      "name": "safe-refactor",
+      "action": "vendor",
+      "categories": [
+        "management",
+        "testing"
+      ],
+      "path": "skills/bank/safe-refactor",
+      "upstream": "https://github.com/JuliusBrussee/caveman",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "slide-rubric",
+      "action": "bot-local",
+      "categories": [],
+      "paths": [
+        "config/orca/bots/slidemaker/skills/slide-rubric"
+      ],
+      "upstream": "",
+      "license": "owner-authored"
+    },
+    {
+      "name": "so-cli",
+      "action": "installer",
+      "categories": [],
+      "installer": "so install",
+      "upstream": "https://github.com/datamonsterr/so",
+      "license": "MIT"
+    },
+    {
+      "name": "so-config",
+      "action": "installer",
+      "categories": [],
+      "installer": "so install",
+      "upstream": "https://github.com/datamonsterr/so",
+      "license": "MIT"
+    },
+    {
+      "name": "so-orca",
+      "action": "installer",
+      "categories": [],
+      "installer": "so install",
+      "upstream": "https://github.com/datamonsterr/so",
+      "license": "MIT"
+    },
+    {
+      "name": "special-workbook",
+      "action": "vendor",
+      "categories": [
+        "business-analyst"
+      ],
+      "path": "skills/bank/special-workbook",
+      "upstream": "",
+      "license": "owner-authored"
+    },
+    {
+      "name": "stitch",
+      "action": "vendor",
+      "categories": [
+        "frontend/ui-ux"
+      ],
+      "path": "skills/bank/stitch",
+      "upstream": "https://github.com/google-labs-code/stitch-sdk",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "subagent-driven-development",
+      "action": "vendor",
+      "categories": [
+        "management"
+      ],
+      "path": "skills/bank/subagent-driven-development",
+      "upstream": "https://github.com/obra/superpowers",
+      "license": "MIT"
+    },
+    {
+      "name": "surgical-patch",
+      "action": "vendor",
+      "categories": [
+        "management",
+        "testing"
+      ],
+      "path": "skills/bank/surgical-patch",
+      "upstream": "https://github.com/JuliusBrussee/caveman",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "systematic-debugging",
+      "action": "vendor",
+      "categories": [
+        "testing"
+      ],
+      "path": "skills/bank/systematic-debugging",
+      "upstream": "https://github.com/obra/superpowers",
+      "license": "MIT"
+    },
+    {
+      "name": "tdd",
+      "action": "vendor",
+      "categories": [
+        "testing"
+      ],
+      "path": "skills/bank/tdd",
+      "upstream": "https://github.com/mattpocock/skills",
+      "license": "MIT"
+    },
+    {
+      "name": "test-driven-development",
+      "action": "vendor",
+      "categories": [
+        "testing"
+      ],
+      "path": "skills/bank/test-driven-development",
+      "upstream": "https://github.com/obra/superpowers",
+      "license": "MIT"
+    },
+    {
+      "name": "test-scenarios",
+      "action": "vendor",
+      "categories": [
+        "business-analyst",
+        "testing"
+      ],
+      "path": "skills/bank/test-scenarios",
+      "upstream": "",
+      "license": "MIT"
+    },
+    {
+      "name": "theme-factory",
+      "action": "fetch",
+      "categories": [
+        "frontend/ui-ux"
+      ],
+      "upstream": "https://github.com/anthropics/skills",
+      "subpath": "skills/theme-factory",
+      "ref": "dbd4588f9e1033efb41dad4bef2f7947c8993d44",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "to-spec",
+      "action": "vendor",
+      "categories": [
+        "management"
+      ],
+      "path": "skills/bank/to-spec",
+      "upstream": "https://github.com/mattpocock/skills",
+      "license": "MIT"
+    },
+    {
+      "name": "to-tickets",
+      "action": "vendor",
+      "categories": [
+        "management"
+      ],
+      "path": "skills/bank/to-tickets",
+      "upstream": "https://github.com/mattpocock/skills",
+      "license": "MIT"
+    },
+    {
+      "name": "tokenimum",
+      "action": "installer",
+      "categories": [],
+      "installer": "tkm init",
+      "upstream": "https://github.com/datamonsterr/tokenimum",
+      "license": "MIT"
+    },
+    {
+      "name": "triage",
+      "action": "vendor",
+      "categories": [
+        "business-analyst",
+        "management"
+      ],
+      "path": "skills/bank/triage",
+      "upstream": "https://github.com/mattpocock/skills",
+      "license": "MIT"
+    },
+    {
+      "name": "typescript-advanced-types",
+      "action": "fetch",
+      "categories": [
+        "frontend/react"
+      ],
+      "upstream": "https://github.com/wshobson/agents",
+      "subpath": "plugins/javascript-typescript/skills/typescript-advanced-types",
+      "ref": "0874a27b17a22e2b7c2e2bcd725768e0803cad06",
+      "license": "MIT"
+    },
+    {
+      "name": "typescript-expert",
+      "action": "fetch",
+      "categories": [
+        "backend",
+        "frontend/react"
+      ],
+      "upstream": "https://github.com/sickn33/antigravity-awesome-skills",
+      "subpath": "skills/typescript-expert",
+      "ref": "8bda5fa7264cafe8259fc8212550d13bf690bfb0",
+      "license": "MIT"
+    },
+    {
+      "name": "ui-styling",
+      "action": "vendor",
+      "categories": [
+        "frontend/ui-ux"
+      ],
+      "path": "skills/bank/ui-styling",
+      "upstream": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+      "license": "MIT AND Apache-2.0 AND OFL-1.1"
+    },
+    {
+      "name": "ui-ux-pro-max",
+      "action": "vendor",
+      "categories": [
+        "frontend/ui-ux"
+      ],
+      "path": "skills/bank/ui-ux-pro-max",
+      "upstream": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill",
+      "license": "MIT"
+    },
+    {
+      "name": "unslop",
+      "action": "vendor",
+      "categories": [
+        "frontend/ui-ux"
+      ],
+      "path": "skills/bank/unslop",
+      "upstream": "",
+      "license": "CC-BY-4.0"
+    },
+    {
+      "name": "use-case-writer",
+      "action": "vendor",
+      "categories": [
+        "business-analyst"
+      ],
+      "path": "skills/bank/use-case-writer",
+      "upstream": "https://github.com/ba-zone",
+      "license": "MIT"
+    },
+    {
+      "name": "use-otherskill",
+      "action": "installer",
+      "categories": [],
+      "installer": "otherskill setup",
+      "upstream": "https://github.com/datamonsterr/other-skill",
+      "license": "MIT"
+    },
+    {
+      "name": "use-railway",
+      "action": "fetch",
+      "categories": [
+        "devops"
+      ],
+      "upstream": "https://github.com/railwayapp/railway-skills",
+      "subpath": "plugins/railway/skills/use-railway",
+      "ref": "526e95524e964ed326689cbac4464d97a58ab81c",
+      "license": "MIT"
+    },
+    {
+      "name": "use-so-mcp",
+      "action": "installer",
+      "categories": [],
+      "installer": "so install",
+      "upstream": "https://github.com/datamonsterr/so",
+      "license": "MIT"
+    },
+    {
+      "name": "user-stories",
+      "action": "vendor",
+      "categories": [
+        "business-analyst"
+      ],
+      "path": "skills/bank/user-stories",
+      "upstream": "",
+      "license": "MIT"
+    },
+    {
+      "name": "user-story-ac-writer",
+      "action": "vendor",
+      "categories": [
+        "business-analyst"
+      ],
+      "path": "skills/bank/user-story-ac-writer",
+      "upstream": "https://github.com/ba-zone",
+      "license": "MIT"
+    },
+    {
+      "name": "using-superpowers",
+      "action": "vendor",
+      "categories": [
+        "management"
+      ],
+      "path": "skills/bank/using-superpowers",
+      "upstream": "https://github.com/obra/superpowers",
+      "license": "MIT"
+    },
+    {
+      "name": "verification-before-completion",
+      "action": "vendor",
+      "categories": [
+        "testing"
+      ],
+      "path": "skills/bank/verification-before-completion",
+      "upstream": "https://github.com/obra/superpowers",
+      "license": "MIT"
+    },
+    {
+      "name": "verify-and-stop",
+      "action": "vendor",
+      "categories": [
+        "management",
+        "testing"
+      ],
+      "path": "skills/bank/verify-and-stop",
+      "upstream": "https://github.com/JuliusBrussee/caveman",
+      "license": "Apache-2.0"
+    },
+    {
+      "name": "vitest",
+      "action": "fetch",
+      "categories": [
+        "testing"
+      ],
+      "upstream": "https://github.com/antfu/skills",
+      "subpath": "skills/vitest",
+      "ref": "feb0f3aba6566426f12230e7fc7a10d97c1293bb",
+      "license": "MIT"
+    },
+    {
+      "name": "web-design-guidelines",
+      "action": "fetch",
+      "categories": [
+        "frontend/ui-ux"
+      ],
+      "upstream": "https://github.com/vercel-labs/agent-skills",
+      "subpath": "skills/web-design-guidelines",
+      "ref": "063bee94c3f4df8453406c830b0a7df0f2860278",
+      "license": "unspecified"
+    },
+    {
+      "name": "workspace-hygiene",
+      "action": "bot-local",
+      "categories": [],
+      "paths": [
+        "config/orca/bots/workspace-cleanup-2/skills/workspace-hygiene"
+      ],
+      "upstream": "",
+      "license": "owner-authored"
+    },
+    {
+      "name": "writing-plans",
+      "action": "vendor",
+      "categories": [
+        "management"
+      ],
+      "path": "skills/bank/writing-plans",
+      "upstream": "https://github.com/obra/superpowers",
+      "license": "MIT"
+    },
+    {
+      "name": "yolo",
+      "action": "fetch",
+      "categories": [
+        "ai-data"
+      ],
+      "upstream": "https://github.com/ultralytics/skills",
+      "subpath": "skills/yolo",
+      "ref": "a83ce31f9f66f797e77cb2a5a9d2969182810d75",
+      "license": "See LICENSE"
+    },
+    {
+      "name": "yolo-datasets",
+      "action": "fetch",
+      "categories": [
+        "ai-data"
+      ],
+      "upstream": "https://github.com/ultralytics/skills",
+      "subpath": "skills/yolo-datasets",
+      "ref": "a83ce31f9f66f797e77cb2a5a9d2969182810d75",
+      "license": "See LICENSE"
+    },
+    {
+      "name": "yolo-export",
+      "action": "fetch",
+      "categories": [
+        "ai-data"
+      ],
+      "upstream": "https://github.com/ultralytics/skills",
+      "subpath": "skills/yolo-export",
+      "ref": "a83ce31f9f66f797e77cb2a5a9d2969182810d75",
+      "license": "See LICENSE"
+    },
+    {
+      "name": "yolo-inference",
+      "action": "fetch",
+      "categories": [
+        "ai-data"
+      ],
+      "upstream": "https://github.com/ultralytics/skills",
+      "subpath": "skills/yolo-inference",
+      "ref": "a83ce31f9f66f797e77cb2a5a9d2969182810d75",
+      "license": "See LICENSE"
+    },
+    {
+      "name": "yolo-models",
+      "action": "fetch",
+      "categories": [
+        "ai-data"
+      ],
+      "upstream": "https://github.com/ultralytics/skills",
+      "subpath": "skills/yolo-models",
+      "ref": "a83ce31f9f66f797e77cb2a5a9d2969182810d75",
+      "license": "See LICENSE"
+    },
+    {
+      "name": "yolo-training",
+      "action": "fetch",
+      "categories": [
+        "ai-data"
+      ],
+      "upstream": "https://github.com/ultralytics/skills",
+      "subpath": "skills/yolo-training",
+      "ref": "a83ce31f9f66f797e77cb2a5a9d2969182810d75",
+      "license": "See LICENSE"
+    }
+  ]
+}

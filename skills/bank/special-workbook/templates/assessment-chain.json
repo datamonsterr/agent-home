@@ -1,0 +1,141 @@
+{
+  "file": "<Ten>_Assessment_Workbook.xlsx",
+  "nav": ["0_Tong_quan", "Glossary", "1_Doi_tuong", "2_Bang_tra", "3_Thong_tin_can_thu", "4_Decision_table", "5_Tieu_chuan", "6_Golden_set", "Danh_muc"],
+  "sheets": [
+    {
+      "name": "0_Tong_quan", "kind": "start",
+      "title": "<Tên khung> — Tổng quan & Hướng dẫn",
+      "note": "Workbook chuẩn hoá một quy trình đánh giá theo chuỗi: đối tượng → định tuyến → thông tin cần thu → luật quyết định → tiêu chuẩn → ca chuẩn. Mỗi sheet là một mắt xích; cột tự đếm báo mắt xích nào còn thiếu.",
+      "status": [["Phiên bản", "v0.1"], ["Owner", "<tên>"], ["Cập nhật", "<dd/mm/yyyy>"], ["Tài liệu đi kèm", "PRD-<CODE>, SPEC-<CODE>"]],
+      "steps": [
+        ["Bước 1 · Phạm vi", "Khai báo đối tượng được đánh giá (rule, tình huống, loại hồ sơ), logic kích hoạt và điều kiện loại trừ.", "1_Doi_tuong"],
+        ["Bước 2 · Định tuyến", "Mỗi cặp (đối tượng × đầu vào) tra ra đúng một kịch bản. Cột tự đếm báo kịch bản thiếu câu hỏi, luật hoặc ca chuẩn.", "2_Bang_tra"],
+        ["Bước 3 · Thông tin & luật", "Tách thông tin cần thu (kiểu dữ liệu, bắt buộc) và luật quyết định (code chạy, không để AI đoán).", "4_Decision_table"],
+        ["Bước 4 · Tiêu chuẩn & ca chuẩn", "Mỗi điểm đánh giá có loại test và ngưỡng; mỗi kịch bản có ca chuẩn với sự thật đã biết.", "6_Golden_set"]
+      ],
+      "kpis": [
+        ["Số đối tượng đang áp dụng", "=COUNTIF('1_Doi_tuong'!H5:H500,\"Đang áp dụng\")"],
+        ["Số kịch bản", "=COUNTA('2_Bang_tra'!A5:A500)"],
+        ["Kịch bản thiếu câu hỏi", "=COUNTIF('2_Bang_tra'!G5:G500,0)"],
+        ["Kịch bản thiếu ca chuẩn", "=COUNTIF('2_Bang_tra'!I5:I500,0)"],
+        ["Ca chuẩn chưa đạt", "=COUNTIF('6_Golden_set'!I5:I500,\"Không đạt\")"]
+      ]
+    },
+    {
+      "name": "Glossary", "title": "Glossary — giải nghĩa thuật ngữ chuẩn", "tab": "GREY", "freezeCols": 1,
+      "note": "Một tên cho một thứ, dùng giống hệt trong PRD, spec và code.",
+      "columns": [{ "key": "t", "header": "Từ", "width": 24 }, { "key": "d", "header": "Nghĩa", "width": 90 }],
+      "rows": [["Kịch bản (Skill)", "<...>"], ["Tuyến", "Đầu vào dẫn tới một kịch bản"], ["Thông tin cần thu (T)", "<...>"], ["Deterministic", "Kết quả đúng/sai cố định, kiểm bằng code"]],
+      "blankRows": 15
+    },
+    {
+      "name": "1_Doi_tuong", "title": "1. Đối tượng đánh giá & phạm vi", "tab": "BLUE", "freezeCols": 2,
+      "columns": [
+        { "key": "id", "header": "Mã", "width": 12, "required": true },
+        { "key": "name", "header": "Tên", "width": 30 },
+        { "key": "scope", "header": "Phạm vi", "width": 14 },
+        { "key": "risk", "header": "Mức rủi ro", "width": 11, "kind": "list", "list": "Muc_rui_ro" },
+        { "key": "trigger", "header": "Logic kích hoạt", "width": 40 },
+        { "key": "exclude", "header": "Điều kiện loại trừ (chống oan)", "width": 36 },
+        { "key": "data", "header": "Nguồn dữ liệu đối chiếu", "width": 28 },
+        { "key": "status", "header": "Trạng thái", "width": 14, "kind": "list", "list": "Trang_thai" },
+        { "key": "n", "header": "Số kịch bản", "width": 10, "kind": "auto", "center": true, "formula": "=IF(A{r}=\"\",\"\",COUNTIF('2_Bang_tra'!$B$5:$B$500,A{r}))" }
+      ],
+      "blankRows": 20
+    },
+    {
+      "name": "2_Bang_tra", "title": "2. Bảng tra tuyến → kịch bản", "tab": "BLUE", "freezeCols": 2,
+      "note": "Cột G–I tự đếm số dòng ở sheet 3, 4, 6 cho kịch bản này. 0 = còn thiếu.",
+      "columns": [
+        { "key": "id", "header": "Mã tuyến", "width": 12, "required": true },
+        { "key": "obj", "header": "Mã đối tượng", "width": 12 },
+        { "key": "scope", "header": "Phạm vi", "width": 12 },
+        { "key": "input", "header": "Đầu vào / lý do người dùng chọn", "width": 36 },
+        { "key": "handling", "header": "Cách xử lý", "width": 16, "kind": "list", "list": "Cach_xu_ly" },
+        { "key": "skill", "header": "Kịch bản đích (ID)", "width": 22 },
+        { "key": "nq", "header": "Thông tin cần thu", "width": 10, "kind": "auto", "center": true, "formula": "=IF(F{r}=\"\",\"\",COUNTIF('3_Thong_tin_can_thu'!$B$5:$B$500,F{r}))" },
+        { "key": "nd", "header": "Luật quyết định", "width": 10, "kind": "auto", "center": true, "formula": "=IF(F{r}=\"\",\"\",COUNTIF('4_Decision_table'!$B$5:$B$500,F{r}))" },
+        { "key": "ng", "header": "Ca chuẩn", "width": 10, "kind": "auto", "center": true, "formula": "=IF(F{r}=\"\",\"\",COUNTIF('6_Golden_set'!$B$5:$B$500,F{r}))" },
+        { "key": "note", "header": "Ghi chú chuẩn hoá", "width": 30 }
+      ],
+      "blankRows": 30
+    },
+    {
+      "name": "3_Thong_tin_can_thu", "title": "3. Thông tin cần thu (T) & câu hỏi mẫu (Q)", "tab": "PURPLE", "freezeCols": 2,
+      "columns": [
+        { "key": "id", "header": "Mã T", "width": 11, "required": true },
+        { "key": "skill", "header": "Kịch bản (ID)", "width": 22 },
+        { "key": "phase", "header": "Giai đoạn hỏi", "width": 16, "kind": "list", "list": "Giai_doan_hoi" },
+        { "key": "type", "header": "Kiểu dữ liệu", "width": 12, "kind": "list", "list": "Kieu_du_lieu" },
+        { "key": "req", "header": "Mức bắt buộc", "width": 12, "kind": "list", "list": "Bat_buoc" },
+        { "key": "retry", "header": "Số lần hỏi lại", "width": 9, "center": true },
+        { "key": "empty", "header": "Trạng thái trống hợp lệ", "width": 20 },
+        { "key": "q", "header": "Câu hỏi mẫu (một ý)", "width": 40 },
+        { "key": "disclose", "header": "Nguyên tắc công khai dữ liệu", "width": 24 }
+      ],
+      "blankRows": 40
+    },
+    {
+      "name": "4_Decision_table", "title": "4. Tool đối chiếu, mâu thuẫn cần bắt & luật quyết định", "tab": "PURPLE", "freezeCols": 2,
+      "note": "Code chạy luật, không để LLM tự kết luận. Tool 'Chưa có dữ liệu' → chuyển người thẩm định.",
+      "columns": [
+        { "key": "id", "header": "Mã luật", "width": 12, "required": true },
+        { "key": "skill", "header": "Kịch bản (ID)", "width": 22 },
+        { "key": "tool", "header": "Tool đối chiếu bắt buộc", "width": 24 },
+        { "key": "tstatus", "header": "Trạng thái tool", "width": 14, "kind": "list", "list": "Trang_thai_tool" },
+        { "key": "conflict", "header": "Mâu thuẫn cần bắt", "width": 28 },
+        { "key": "cond", "header": "Điều kiện (code chạy)", "width": 40 },
+        { "key": "out", "header": "Đề xuất", "width": 22, "kind": "list", "list": "De_xuat" },
+        { "key": "next", "header": "Hành động chuyển tiếp", "width": 24 }
+      ],
+      "blankRows": 30
+    },
+    {
+      "name": "5_Tieu_chuan", "title": "5. Tiêu chuẩn đánh giá & cổng phát hành", "tab": "ORANGE", "freezeCols": 2,
+      "note": "Đồng bộ với khung đánh giá trong SPEC. Ngưỡng chưa duyệt ghi <NGUONG_X>.",
+      "columns": [
+        { "key": "id", "header": "Mã tiêu chí", "width": 11, "required": true },
+        { "key": "name", "header": "Điểm đánh giá / tiêu chí", "width": 32 },
+        { "key": "test", "header": "Loại bài test", "width": 18, "kind": "list", "list": "Loai_bai_test" },
+        { "key": "gate", "header": "Cổng quyết định", "width": 16, "kind": "list", "list": "Cong" },
+        { "key": "metric", "header": "Chỉ số chính", "width": 24 },
+        { "key": "bar", "header": "Ngưỡng phát hành", "width": 18 },
+        { "key": "how", "header": "Cách kiểm & chấm đạt", "width": 44 }
+      ],
+      "blankRows": 15
+    },
+    {
+      "name": "6_Golden_set", "title": "6. Golden set & người dùng giả lập", "tab": "GREEN", "freezeCols": 2,
+      "note": "Mỗi ca cố định: sự thật (agent không biết) + dữ liệu tool (mock) + persona. Phủ cả ca thật thà (chống oan) và ca gian lận (bắt mâu thuẫn).",
+      "columns": [
+        { "key": "id", "header": "Mã ca chuẩn", "width": 12, "required": true },
+        { "key": "skill", "header": "Kịch bản (ID)", "width": 22 },
+        { "key": "persona", "header": "Persona", "width": 20 },
+        { "key": "group", "header": "Nhóm ca", "width": 18, "kind": "list", "list": "Nhom_ca" },
+        { "key": "truth", "header": "Sự thật (agent không biết)", "width": 34 },
+        { "key": "mock", "header": "Dữ liệu tool cố định (mock JSON)", "width": 30 },
+        { "key": "expect", "header": "Đề xuất mong đợi", "width": 20, "kind": "list", "list": "De_xuat" },
+        { "key": "check", "header": "Checkpoint & hard fail", "width": 34 },
+        { "key": "result", "header": "Kết quả test", "width": 12, "kind": "list", "list": "Ket_qua" }
+      ],
+      "blankRows": 30
+    },
+    {
+      "name": "Danh_muc", "kind": "lists", "title": "Danh mục giá trị chọn",
+      "lists": {
+        "Muc_rui_ro": [["Cao", "RED"], ["Trung bình", "YELLOW"], ["Thấp", "GREEN"]],
+        "Trang_thai": [["Đang áp dụng", "GREEN"], ["Kế hoạch", "BLUE"], ["Tạm hoãn", "GREY"]],
+        "Cach_xu_ly": [["Chạy AI theo kịch bản", "BLUE"], ["Tự động", "TEAL"], ["Chuyển người xử lý", "ORANGE"]],
+        "Giai_doan_hoi": ["Form cố định", "Form động", "Pha 1 · Hỏi độc lập", "Pha 2 · Đối chiếu"],
+        "Kieu_du_lieu": ["Văn bản", "Số nguyên", "Số tiền", "Thời điểm", "Địa điểm", "Có/Không", "Ảnh"],
+        "Bat_buoc": [["Bắt buộc", "RED"], ["Nên có", "YELLOW"], ["Tuỳ chọn", "GREY"]],
+        "Trang_thai_tool": [["Đã có dữ liệu", "GREEN"], ["Một phần", "YELLOW"], ["Chưa có dữ liệu", "RED"]],
+        "De_xuat": [["Đạt", "GREEN"], ["Không đạt", "RED"], ["Chưa đủ dữ liệu, chuyển người", "YELLOW"]],
+        "Loai_bai_test": ["Deterministic test", "Classification", "Extraction test", "LLM judge + rubric", "Blind review"],
+        "Cong": [["Hard fail", "RED"], ["Cần người xem", "YELLOW"], ["Theo dõi", "BLUE"]],
+        "Nhom_ca": [["Thật thà (chống oan)", "GREEN"], ["Gian lận (bắt mâu thuẫn)", "RED"], ["Biên / khó", "YELLOW"]],
+        "Ket_qua": [["Đạt", "GREEN"], ["Không đạt", "RED"], ["Chưa chạy", "GREY"]]
+      }
+    }
+  ]
+}

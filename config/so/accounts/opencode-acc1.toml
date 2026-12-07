@@ -1,0 +1,8 @@
+name = "opencode-acc1"
+harness = "opencode"
+home = "~/.local/share/opencode"
+binary = "opencode"
+priority = 0
+cap = 2
+enabled = true
+pools = ["default"]

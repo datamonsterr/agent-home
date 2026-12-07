@@ -1,0 +1,17 @@
+{
+  "_note": "Portable export of `orca automations show --json`. IDs, workspace ids and timestamps are host-specific and omitted; recreate with `orca automations create` (see docs/orca.md).",
+  "automations": [
+    {
+      "name": "Workspace cleanup: Workspaces ready to remove",
+      "bot": "workspace-cleanup-2",
+      "agent": "claude",
+      "prompt": "List my owner’s workspaces that look done or abandoned, using the workspace-hygiene skill, with anything uncommitted or unpushed. Remove nothing until my owner picks.",
+      "rrule": "0 16 * * 5",
+      "timezone": "Asia/Jakarta",
+      "runsIn": "new",
+      "resultsTo": "chat",
+      "missedRunPolicy": "run_once_within_grace",
+      "missedRunGraceMinutes": 720
+    }
+  ]
+}

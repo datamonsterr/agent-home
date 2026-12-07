@@ -1,0 +1,152 @@
+{
+  "file": "PRD-<CODE>-<slug>.docx",
+  "title": "PRD - <Tên sản phẩm / tính năng>",
+  "subtitle": "<Một câu: sản phẩm này giúp ai làm được gì>",
+  "footer": "PRD-<CODE>",
+  "blocks": [
+    { "label": "Thông tin tài liệu" },
+    { "kv": [
+      ["Mã PRD", "PRD-<CODE>", "Phiên bản", "v0.1"],
+      ["Trạng thái", "Nháp | In review | Đã duyệt", "Cập nhật", "<dd/mm/yyyy>"],
+      ["Owner (PO)", "<tên>", "Loại PRD", "Feature PRD | AI-agent PRD | Product PRD"],
+      ["Loại thay đổi", "<sản phẩm mới | thêm lớp trên hệ thống X | sửa luồng Y>", "Phạm vi Pilot", "<đối tượng, thị trường, thời gian>"]
+    ] },
+    { "label": "Phân vai và phê duyệt" },
+    { "table": { "header": ["Vai", "Người", "Trách nhiệm", "Trạng thái", "Ngày duyệt"], "widths": [24, 18, 30, 14, 14], "rows": [
+      ["PO (Responsible)", "", "Soạn và chốt nội dung PRD", "", ""],
+      ["GĐ QLSP (Accountable)", "", "Duyệt PRD", "", ""],
+      ["Tech Lead (Consulted)", "", "Xác nhận khả thi, ước lượng", "", ""],
+      ["Vận hành / nghiệp vụ", "", "Xác nhận luồng và quy trình", "", ""],
+      ["Pháp chế & Tuân thủ", "", "Chỉ khi có dữ liệu cá nhân, tiền, hợp đồng", "", ""]
+    ] } },
+    { "label": "Chú thích" },
+    { "table": { "header": ["Ký hiệu", "Nghĩa"], "widths": [20, 80], "rows": [
+      ["[F]", "Sự thật có nguồn: dữ liệu nội bộ (ghi tên hệ thống), văn bản, thể lệ, link công khai"],
+      ["[A]", "Giả định cần xác nhận, kèm lý do chọn con số đó"],
+      ["[P]", "Đề xuất của PRD này"],
+      ["<NGUONG_A>", "Ngưỡng hoặc con số chưa chốt; không ghi số thật khi chưa duyệt"],
+      ["P0 / P1 / P2", "Bắt buộc cho mốc / nên có / làm sau"],
+      ["<Viết tắt>", "<Giải nghĩa mọi viết tắt dùng trong tài liệu>"]
+    ] } },
+    { "toc": "Mục lục" },
+
+    { "h1": "1. Tổng quan và phạm vi" },
+    { "guide": "Người duyệt đọc xong mục này phải trả lời được: vấn đề gì, cho ai, làm gì, thế nào là thành công, khi nào, còn gì cần chốt. Mỗi dòng 1–3 câu. Viết sau cùng." },
+    { "bullets": [
+      "**Vấn đề:** <ai đang gặp khó gì, mất bao nhiêu (thời gian, tiền, khiếu nại)> [F]/[A]",
+      "**Người dùng:** <vai chính>; <vai phụ>",
+      "**Đề xuất:** <giải pháp trong 1–2 câu, nói kết quả chứ không liệt kê tính năng>",
+      "**Thành công khi:** <2–4 chỉ số có mục tiêu, khớp mục 4>",
+      "**MVP & mốc [A]:** <M0 gồm gì, ngày; cổng quyết định; M1…>",
+      "**Cần chốt:** <2–3 câu hỏi quan trọng nhất từ mục 11>"
+    ] },
+    { "h2": "Phạm vi triển khai theo mốc" },
+    { "table": { "header": ["Mốc", "Mục tiêu", "Gồm (US / FR)", "Ngày (giả định) [A]"], "widths": [18, 40, 22, 20], "rows": [
+      ["M0 — <phần nhỏ nhất có ích>", "<người dùng làm được gì>", "US-01, US-02", "<dd/mm/yyyy>"],
+      ["Cổng quyết định", "<số liệu nào quyết định có làm tiếp không>", "", "<dd/mm/yyyy>"],
+      ["M1 — <...>", "<...>", "US-03…", "<dd/mm/yyyy>"]
+    ] } },
+    { "h2": "Ngoài phạm vi" },
+    { "guide": "Mỗi dòng bắt đầu bằng 'Không …' và nói ai/đội nào làm phần đó thay. Liệt kê cả việc người đọc dễ tưởng là có." },
+    { "bullets": ["Không <việc>; phần này thuộc <đội / PRD khác / Phase sau>."] },
+
+    { "h1": "2. Bối cảnh và bài toán" },
+    { "h2": "Phát biểu vấn đề" },
+    { "guide": "Viết bằng giọng người dùng: 'Là <vai>, mỗi khi <tình huống>, tôi phải <cách làm hiện tại>. Tôi chỉ biết <hậu quả> khi đã quá muộn.' Sau đó 1 câu: điều này tốn bao nhiêu." },
+    { "p": "Là <vai trò>, mỗi khi <tình huống>, tôi phải <cách làm hiện tại>…" },
+    { "h2": "Bằng chứng" },
+    { "table": { "header": ["#", "Bằng chứng", "Nguồn", "Loại"], "widths": [6, 54, 28, 12], "rows": [
+      ["E1", "<số liệu, trích dẫn, quan sát>", "<hệ thống / tài liệu / phỏng vấn>", "[F]"],
+      ["E2", "<...>", "<...>", "[A]"]
+    ] } },
+    { "h2": "Hành trình hiện tại" },
+    { "table": { "header": ["Bước", "Ai làm, làm thế nào", "Pain point", "Sau khi có sản phẩm"], "widths": [14, 30, 28, 28], "rows": [
+      ["1. <bước>", "<...>", "<chỗ sai, chậm, chép tay>", "<...>"]
+    ] } },
+    { "h2": "Các phương án đã cân nhắc" },
+    { "guide": "Luôn có phương án 'Giữ nguyên / làm thủ công tốt hơn'. Cột cuối ghi rõ PO chọn phương án nào và vì sao." },
+    { "table": { "header": ["Phương án", "Làm gì", "Được", "Không giải quyết", "PO đề xuất"], "widths": [16, 26, 20, 22, 16], "rows": [
+      ["A. Giữ nguyên", "<...>", "<...>", "<...>", ""],
+      ["B. <...>", "<...>", "<...>", "<...>", "[P] Chọn, vì <...>"]
+    ] } },
+
+    { "h1": "3. Người dùng mục tiêu" },
+    { "guide": "Mỗi vai hoặc phân khúc: họ cần làm xong việc gì (job), có bao nhiêu người, vì sao quan trọng. B2C: thêm đặc điểm phân khúc, thiết bị, mức độ quen công nghệ." },
+    { "table": { "header": ["Vai trò / phân khúc", "Việc cần làm (job)", "Số lượng [A]", "Vì sao ước tính vậy"], "widths": [22, 40, 14, 24], "rows": [
+      ["<vai chính>", "<khi…, tôi cần…, để…>", "<n>", "<...>"]
+    ] } },
+
+    { "h1": "4. Mục tiêu và chỉ số đo lường" },
+    { "guide": "Một câu mục tiêu, rồi bảng chỉ số chia 3 nhóm: Primary (kết quả chính), Secondary (trải nghiệm, mức dùng), Guardrail (cái không được xấu đi: khiếu nại, bắt oan, chi phí). Mỗi chỉ số có định nghĩa, baseline và cách đo; chưa có baseline thì ghi kế hoạch đo." },
+    { "p": "<Giúp ai làm được gì, nhờ đó cải thiện chỉ số nào, mà không làm xấu đi điều gì.>" },
+    { "table": { "header": ["Nhóm", "KPI", "Định nghĩa", "Baseline / cách đo", "Mục tiêu"], "widths": [14, 20, 28, 20, 18], "rows": [
+      ["Primary", "<...>", "<công thức, đơn vị, kỳ đo>", "<số hiện tại [F] hoặc kế hoạch đo>", "<MUC_TIEU_A>"],
+      ["Secondary", "<...>", "<...>", "<...>", "<...>"],
+      ["Guardrail", "<...>", "<...>", "<...>", "Không tăng so với baseline"]
+    ] } },
+
+    { "h1": "5. Vai trò, mức tự chủ và nguyên tắc an toàn" },
+    { "guide": "Bắt buộc khi sản phẩm có tự động hoá hoặc AI. Ma trận tự chủ nói rõ 3 cột: máy tự làm, người phải quyết, máy tuyệt đối không làm (hard guardrail). Thêm phân quyền dữ liệu theo vai." },
+    { "h2": "Phân công vai trò" },
+    { "table": { "header": ["Vai trò", "Trách nhiệm / dùng sản phẩm để làm gì"], "widths": [25, 75], "rows": [["<vai>", "<...>"]] } },
+    { "h2": "Ma trận mức tự chủ" },
+    { "table": { "header": ["Phần việc", "Hệ thống / AI tự làm", "Bắt buộc con người quyết định", "Tuyệt đối KHÔNG làm"], "widths": [22, 26, 26, 26], "rows": [["<...>", "<...>", "<...>", "<...>"]] } },
+    { "h2": "Bảo vệ dữ liệu và phân quyền" },
+    { "table": { "header": ["Dữ liệu / màn hình", "<Vai 1>", "<Vai 2>", "<Vai 3>"], "widths": [34, 22, 22, 22], "rows": [["<...>", "Xem / Sửa / Không", "", ""]] } },
+
+    { "h1": "6. Giải pháp và luồng tổng thể" },
+    { "h2": "Tầm nhìn và giá trị cho người dùng" },
+    { "guide": "Tầm nhìn 1–2 câu. Giá trị chính: 3–5 gạch đầu dòng, mỗi dòng 'người dùng được gì', không phải 'hệ thống có gì'." },
+    { "bullets": ["<Giá trị 1>"] },
+    { "h2": "Giải pháp dữ liệu" },
+    { "guide": "Tuỳ chọn, cho sản phẩm dựa vào dữ liệu hoặc model. Tách giai đoạn đầu (cold start: dữ liệu nào có ngay, mua, tự thu, luật cố định) và giai đoạn đã có dữ liệu (học từ phản hồi, crowdsourcing, model)." },
+    { "table": { "header": ["Giai đoạn", "Nguồn dữ liệu", "Cách dùng", "Giới hạn"], "widths": [18, 30, 30, 22], "rows": [["Cold start", "<...>", "<...>", "<...>"], ["Đã phát triển", "<...>", "<...>", "<...>"]] } },
+    { "h2": "Luồng nghiệp vụ tổng thể" },
+    { "figure": "Hình 1. <Câu nói kết luận của hình, ví dụ: Hồ sơ chuẩn là nguồn duy nhất cho mọi bước sau>" },
+    { "guide": "Một hình luồng end-to-end (diagram-to-docx), mũi tên thẳng, ít mũi tên. Dưới hình 3–5 câu giải thích các bước và chỗ con người can thiệp." },
+
+    { "h1": "7. Đặc tả yêu cầu sản phẩm" },
+    { "guide": "Bảng tổng hợp job/story lấy từ RQM (sheet 1_Yeu_cau, cùng mã). Sau đó mỗi user story một mục con theo khuôn bên dưới. Tên mục nói kết quả người dùng nhận được." },
+    { "table": { "header": ["Mã", "Bước / nhóm", "Vai trò", "Job story", "Mốc"], "widths": [10, 18, 16, 46, 10], "rows": [["US-01", "<...>", "<...>", "Là <vai>, tôi cần <việc>, để <kết quả>", "M0"]] } },
+    { "h2": "US-01 - <Vai trò> <làm được gì>" },
+    { "p": "**US-01 · J-<CODE>-01:** Là <vai trò>, tôi cần <việc>, để <kết quả>." },
+    { "figure": "Hình 2. Luồng US-01: <kết luận của hình>" },
+    { "table": { "header": ["Mã", "Ưu tiên", "Yêu cầu", "Tiêu chí chấp nhận"], "widths": [10, 10, 38, 42], "rows": [
+      ["FR-01", "P0", "Hệ thống phải <hành vi kiểm chứng được>", "Given <bối cảnh>, When <hành động>, Then <kết quả đo được>"],
+      ["FR-02", "P1", "<...>", "Given …, When …, Then …"]
+    ] } },
+    { "label": "Điều kiện biên" },
+    { "table": { "header": ["Tình huống", "Xử lý"], "widths": [40, 60], "rows": [["<lỗi, thiếu dữ liệu, đổi giữa chừng, nhiều case cùng lúc>", "<...>"]] } },
+
+    { "h1": "8. Yêu cầu phi chức năng, kiểm thử và Go-live" },
+    { "table": { "header": ["NFR", "Yêu cầu", "Vì sao [A]"], "widths": [20, 45, 35], "rows": [
+      ["Hiệu năng", "<p95 ≤ NGUONG_A>", "<...>"], ["Bảo mật & dữ liệu", "<...>", "<...>"], ["Khả dụng", "<...>", "<...>"], ["Audit log", "<ai, làm gì, lúc nào>", "<...>"]
+    ] } },
+    { "label": "Kế hoạch phát hành" },
+    { "table": { "header": ["Bước", "Làm gì", "Tiếp tục khi", "Dừng lại khi"], "widths": [14, 34, 26, 26], "rows": [["1. Chạy thử", "<nhóm nhỏ, dữ liệu thật>", "<điều kiện đạt>", "<kill switch khi…>"]] } },
+
+    { "h1": "9. Yêu cầu vận hành" },
+    { "guide": "Ai trực, giám sát gì, cảnh báo nào, SLA hỗ trợ, quy trình khi lỗi, kill switch, ai được đổi cấu hình. Bỏ mục này nếu không có vận hành riêng." },
+    { "table": { "header": ["Hạng mục", "Yêu cầu", "Đội phụ trách"], "widths": [25, 50, 25], "rows": [["Giám sát", "<...>", "<...>"], ["Hỗ trợ người dùng", "<...>", "<...>"], ["Rollback", "<...>", "<...>"]] } },
+
+    { "h1": "10. Minh họa End-to-End" },
+    { "guide": "Một ca thật hoặc gần thật đi từ đầu đến cuối, có số liệu. Ghi rõ giả định. Đây là phần người duyệt đọc để tin giải pháp chạy được." },
+    { "table": { "header": ["Giả định", "Giá trị", "Vì sao"], "widths": [30, 30, 40], "rows": [["<...>", "<...>", "<...>"]] } },
+    { "table": { "header": ["Mốc / lượt", "Chuyện gì xảy ra", "Kết quả"], "widths": [18, 52, 30], "rows": [["<...>", "<...>", "<...>"]] } },
+
+    { "h1": "11. Rủi ro, câu hỏi mở và hướng mở rộng" },
+    { "h2": "Rủi ro" },
+    { "table": { "header": ["Rủi ro", "Hậu quả", "Cách giảm", "Loại"], "widths": [30, 25, 30, 15], "rows": [["<...>", "<...>", "<...>", "Chặn launch | Sửa sau | Theo dõi"]] } },
+    { "h2": "Câu hỏi mở" },
+    { "guide": "Chỉ giữ câu hỏi người duyệt phải trả lời hoặc quyết. Câu hỏi nghiên cứu PO tự đi tìm để ở RQM (2_QnA)." },
+    { "table": { "header": ["Mã", "Câu hỏi", "Ai trả lời / hạn", "Nếu câu trả lời là “không”"], "widths": [10, 40, 20, 30], "rows": [["Q-01", "<...>", "<ai> · <dd/mm>", "<ảnh hưởng tới mốc, phạm vi>"]] } },
+    { "h2": "Hướng mở rộng" },
+    { "bullets": ["<Việc gì, chỉ kích hoạt khi đạt điều kiện gì>"] },
+
+    { "h1": "12. Các bên liên quan và đội ngũ" },
+    { "table": { "header": ["Bên", "Người đầu mối", "Vai trò trong dự án"], "widths": [30, 25, 45], "rows": [["<đội>", "<tên>", "<...>"]] } },
+
+    { "h1": "Phụ lục" },
+    { "guide": "Thuật ngữ đầy đủ, danh mục model/rule, bảng tra chi tiết, dữ liệu minh họa. Những gì người duyệt không cần đọc để quyết định." }
+  ]
+}
