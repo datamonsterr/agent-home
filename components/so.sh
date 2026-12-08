@@ -42,7 +42,10 @@ main() {
   local shared=$HOME/.agents/skills
   place_config_file "$dir/integrations/orca/skills/so-orca/SKILL.md" "$shared/so-orca/SKILL.md"
   place_config_file "$AH_ROOT/systemd/so.service.tmpl" "$XDG_CONFIG_HOME/systemd/user/so.service"
-  if ! integration_current so "$rev" || ! grep -q '\[mcp_servers.so\]' "${CODEX_HOME:-$HOME/.codex}/config.toml"; then
+  local codex_config=${CODEX_HOME:-$HOME/.codex}/config.toml
+  if ! integration_current so "$rev" ||
+    { [ -f "$codex_config" ] && ! keep_config_directory_symlink "$codex_config" &&
+      ! keep_config_symlink "$codex_config" && ! grep -qs '^\[mcp_servers\.so\]' "$codex_config"; }; then
     run_install "$AH_BIN_DIR/so" install --yes
     record_integration so "$rev"
   fi

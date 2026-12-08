@@ -39,14 +39,14 @@ register_claude_mcp() {
   have claude || { warn "claude not installed; skipping MCP registration"; return 0; }
   local existing='' config=${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json
   if keep_config_directory_symlink "$config" || keep_config_symlink "$config"; then return 0; fi
-  [ "$DRY_RUN" = 1 ] || existing=$(claude mcp list 2>/dev/null || true)
+  [ "$DRY_RUN" = 1 ] || existing=$(install_env claude mcp list 2>/dev/null || true)
   if [ -n "${CONTEXT7_API_KEY:-}" ]; then
     if grep -q '^context7' <<<"$existing"; then
       ok "claude mcp context7 present"
     else
       # Claude expands this reference from its own environment when it connects.
       # shellcheck disable=SC2016
-      run claude mcp add --scope user --transport http context7 https://mcp.context7.com/mcp --header 'CONTEXT7_API_KEY: ${CONTEXT7_API_KEY}'
+      run_install claude mcp add --scope user --transport http context7 https://mcp.context7.com/mcp --header 'CONTEXT7_API_KEY: ${CONTEXT7_API_KEY}'
     fi
   else warn "CONTEXT7_API_KEY unset; skipping context7 for Claude"; fi
   if [ -n "${OPENROUTER_API_KEY:-}" ]; then
@@ -54,7 +54,7 @@ register_claude_mcp() {
       ok "claude mcp openrouter present"
     else
       # shellcheck disable=SC2016
-      run claude mcp add --scope user --transport http openrouter https://mcp.openrouter.ai/mcp --header 'Authorization: Bearer ${OPENROUTER_API_KEY}'
+      run_install claude mcp add --scope user --transport http openrouter https://mcp.openrouter.ai/mcp --header 'Authorization: Bearer ${OPENROUTER_API_KEY}'
     fi
   else warn "OPENROUTER_API_KEY unset; skipping openrouter MCP"; fi
 }

@@ -378,11 +378,14 @@ run_sh 'test -z "${OPENROUTER_API_KEY+x}"'
   . "$AH_ROOT/components/mcp.sh"
   CONTEXT7_API_KEY=fixture-context7
   OPENROUTER_API_KEY=fixture-openrouter
-  have() { [ "$1" = claude ] || command -v "$1" >/dev/null 2>&1; }
-  claude() {
-    if [ "$2" = list ]; then return 0; fi
-    printf '%s\n' "$@" >> "$work/claude-argv"
-  }
+  mkdir -p "$work/claude-bin"
+  cat >"$work/claude-bin/claude" <<'CLAUDE'
+#!/bin/bash
+if [ "$2" = list ]; then exit 0; fi
+printf '%s\n' "$@" >>"$HOME/claude-argv"
+CLAUDE
+  chmod +x "$work/claude-bin/claude"
+  export PATH="$work/claude-bin:$PATH"
   main
   grep -Fxq 'CONTEXT7_API_KEY: ${CONTEXT7_API_KEY}' "$work/claude-argv"
   grep -Fxq 'Authorization: Bearer ${OPENROUTER_API_KEY}' "$work/claude-argv"

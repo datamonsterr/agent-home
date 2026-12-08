@@ -458,9 +458,9 @@ nested_config_root() {
 }
 
 subprocess_environment() {
-  local component tool
+  local component tool calls=1 i
   case "$test_case" in
-    so_checkout_environment) component=so; tool=git ;;
+    so_checkout_environment|so_without_codex) component=so; tool=git ;;
     tokimi_environment) component=tokimi; tool=node ;;
     systemd_environment) component=services; tool=systemctl ;;
   esac
@@ -503,16 +503,27 @@ process-fixture node
 if [ "$2" = --list ]; then printf '  ✓ Claude Code\n'; fi
 EOF
   printf '#!/bin/bash\nprocess-fixture systemctl\n' >"$fixture/bin/systemctl"
-  printf '#!/bin/bash\nexit 0\n' >"$fixture/home/.local/bin/so"
+  cat >"$fixture/home/.local/bin/so" <<'EOF'
+#!/bin/bash
+test "$*" = 'install --yes' || exit 2
+printf 'installed\n' >>"$HOME/so-install.log"
+EOF
   printf '#!/bin/bash\nexit 0\n' >"$fixture/bin/claude"
   chmod +x "$fixture/bin/"* "$fixture/home/.local/bin/so"
 
-  env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
+  if [ "$test_case" = so_without_codex ]; then calls=2; fi
+  for ((i = 0; i < calls; i++)); do
+    env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
     XDG_RUNTIME_DIR="$fixture/runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$fixture/runtime/bus" \
     AWS_SECRET_ACCESS_KEY=fixture-ambient-value NPM_TOKEN=fixture-ambient-value \
     ARBITRARY_MARKER_SECRET=fixture-ambient-value GH_TOKEN=fixture-token-input \
     TOKIMI_REPO=https://github.com/example/tokimi.git "$ROOT/setup.sh" --only "$component" >"$fixture/setup.log" 2>&1 \
-    || fail 'the subprocess fixture failed to complete'
+      || fail 'the subprocess fixture failed to complete'
+  done
+  if [ "$test_case" = so_without_codex ]; then
+    [ "$(cat "$fixture/home/so-install.log")" = installed ] || fail 'SO reinstalled on a rerun without Codex config'
+    if grep -Fq 'No such file or directory' "$fixture/setup.log"; then fail 'SO probed a missing Codex config'; fi
+  fi
   grep -Eq "^$tool(-.*)?$" "$fixture/home/processes.log" || fail "setup did not execute $tool"
   if [ -f "$fixture/home/ambient.log" ] && grep -Eq "^$tool(-.*)?$" "$fixture/home/ambient.log"; then
     fail "$tool inherited unrelated variables"
@@ -523,6 +534,82 @@ EOF
     [ ! -e "$fixture/home/github-scope.log" ] || fail 'an unrelated subprocess received the private source token'
   fi
   if grep -Eq 'fixture-ambient-value|fixture-token-input' "$fixture/setup.log"; then fail 'setup logged a fixture secret'; fi
+}
+
+claude_mcp_environment() {
+  mkdir -p "$fixture/runtime" "$fixture/claude-config"
+  cat >"$fixture/bin/claude" <<'EOF'
+#!/bin/bash
+set -eu
+test "$CLAUDE_CONFIG_DIR" = "${HOME%/*}/claude-config"
+test "$XDG_RUNTIME_DIR" = "${HOME%/*}/runtime"
+test "$DBUS_SESSION_BUS_ADDRESS" = "unix:path=$XDG_RUNTIME_DIR/bus"
+test "$1" = mcp
+case "$2" in
+  list) phase=list ;;
+  add)
+    test "$3 $4 $5 $6 $9" = '--scope user --transport http --header'
+    case "$7 $8 ${10}" in
+      'context7 https://mcp.context7.com/mcp CONTEXT7_API_KEY: ${CONTEXT7_API_KEY}') phase=add-context7 ;;
+      'openrouter https://mcp.openrouter.ai/mcp Authorization: Bearer ${OPENROUTER_API_KEY}') phase=add-openrouter ;;
+      *) exit 2 ;;
+    esac ;;
+  *) exit 2 ;;
+esac
+printf '%s\n' "$phase" >>"$HOME/claude-calls"
+for name in AWS_SECRET_ACCESS_KEY NPM_TOKEN ARBITRARY_MARKER_SECRET CONTEXT7_API_KEY OPENROUTER_API_KEY; do
+  if [[ -v $name ]]; then printf '%s %s\n' "$phase" "$name" >>"$HOME/claude-inherited"; fi
+done
+if [ "$phase" = list ]; then
+  if [ -f "$HOME/claude-registered" ]; then cat "$HOME/claude-registered"; fi
+else
+  printf '%s: registered\n' "$7" >>"$HOME/claude-registered"
+fi
+EOF
+  chmod +x "$fixture/bin/claude"
+  local pass
+  for pass in first rerun; do
+    env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
+      CLAUDE_CONFIG_DIR="$fixture/claude-config" XDG_RUNTIME_DIR="$fixture/runtime" \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=$fixture/runtime/bus" \
+      AWS_SECRET_ACCESS_KEY=fixture-ambient-value NPM_TOKEN=fixture-ambient-value \
+      ARBITRARY_MARKER_SECRET=fixture-ambient-value CONTEXT7_API_KEY=fixture-context \
+      OPENROUTER_API_KEY=fixture-openrouter "$ROOT/setup.sh" --only mcp \
+      >"$fixture/setup-$pass.log" 2>&1 || fail 'Claude MCP fixture failed to register'
+  done
+  [ "$(cat "$fixture/home/claude-calls")" = $'list\nadd-context7\nadd-openrouter\nlist' ] \
+    || fail 'Claude MCP inventory did not preserve regular and repeat registration'
+  if [ -e "$fixture/home/claude-inherited" ]; then
+    printf 'Inherited variable names by operation:\n' >&2
+    sort -u "$fixture/home/claude-inherited" >&2
+    fail 'Claude MCP setup inherited credentials'
+  fi
+  if grep -Eq 'fixture-(ambient-value|context|openrouter)' "$fixture"/setup-*.log; then
+    fail 'Claude MCP setup logged a fixture secret'
+  fi
+}
+
+tokimi_checkout_diagnostics() {
+  mkdir -p "$fixture/home/dev/tokimi/.git"
+  cat >"$fixture/bin/git" <<'EOF'
+#!/bin/bash
+case "$3" in
+  config)
+    if [ -f "$HOME/expected-origin" ]; then printf '%s\n' 'https://github.com/example/tokimi.git'
+    else printf '%s\n' 'https://example.com/unrelated.git'; fi ;;
+  status) ;;
+  rev-parse) exit 1 ;;
+  fetch) printf '%s\n' fixture-auth-error-marker >&2; exit 2 ;;
+  *) exit 1 ;;
+esac
+EOF
+  chmod +x "$fixture/bin/git"
+  if setup --only tokimi; then fail 'Tokimi accepted a mismatched origin'; fi
+  grep -Fq 'different origin' "$fixture/setup.log" || fail 'Tokimi suppressed the safe checkout diagnostic'
+  touch "$fixture/home/expected-origin"
+  setup --only tokimi || fail 'Tokimi turned an optional fetch failure into a setup failure'
+  grep -Fq 'Tokimi checkout unavailable' "$fixture/setup.log" || fail 'Tokimi omitted the fallback notice'
+  if grep -Fq fixture-auth-error-marker "$fixture/setup.log"; then fail 'Tokimi logged a raw fetch diagnostic'; fi
 }
 
 backup_preview() {
@@ -567,7 +654,7 @@ if [ "$#" -eq 0 ]; then
   set -- tokenimum tokenimum_install tokenimum_symlink skip symlink colab colab_without_orca colab_probe_environment orca_bots_probe_environment dry_run_probes tokimi_copilot tokimi_selective_targets \
     installer_environment config_directory_links config_root_aliases backup_preview backup_preview_no_envsubst only_csv skip_csv \
     claude_instructions claude_keybindings active_opencode_config nested_config_root \
-    so_checkout_environment tokimi_environment systemd_environment
+    so_checkout_environment tokimi_environment systemd_environment so_without_codex claude_mcp_environment tokimi_checkout_diagnostics
 fi
 for test_case in "$@"; do
   reset_fixture
@@ -577,7 +664,8 @@ for test_case in "$@"; do
     orca_bots_probe_environment) orca_probe_environment orca-bots ;;
     installer_environment|config_directory_links|config_root_aliases|active_opencode_config|nested_config_root) "$test_case" ;;
     claude_instructions|claude_keybindings) active_claude_config ;;
-    so_checkout_environment|tokimi_environment|systemd_environment) subprocess_environment ;;
+    so_checkout_environment|tokimi_environment|systemd_environment|so_without_codex) subprocess_environment ;;
+    claude_mcp_environment|tokimi_checkout_diagnostics) "$test_case" ;;
     backup_preview|backup_preview_no_envsubst) backup_preview ;;
     only_csv|skip_csv) component_lists ;;
     *) fail "unknown fixture: $test_case" ;;

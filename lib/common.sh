@@ -260,9 +260,9 @@ merge_json() {
   ok "merged $dest"
 }
 
-# git_checkout URL DIR REF [GH_TOKEN [gh]]: scope private GitHub auth to fetch.
+# git_checkout URL DIR REF [GH_TOKEN [gh [quiet-fetch]]]: scope private auth to fetch.
 git_checkout() {
-  local url=$1 dir=$2 ref=$3 token=${4:-} helper=${5:-}
+  local url=$1 dir=$2 ref=$3 token=${4:-} helper=${5:-} fetch_output=${6:-}
   if [ -e "$dir/.git" ]; then
     if [ "$DRY_RUN" != 1 ]; then
       local origin status
@@ -283,22 +283,25 @@ git_checkout() {
     run_install git -C "$dir" remote add -- origin "$url" || return
   fi
   local -a fetch=(git -C "$dir" fetch --quiet --no-tags -- origin "$ref")
-  if [ "$DRY_RUN" = 1 ] || [ -z "$token$helper" ]; then
-    run_install "${fetch[@]}" || return
-  else
-    # Pass the credential on a private descriptor instead of a command argument.
-    # shellcheck disable=SC2016
-    install_env bash -c '
-      if [ "$1" = gh ]; then
-        export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.https://github.com.helper GIT_CONFIG_VALUE_0=
-        export GIT_CONFIG_KEY_1=credential.https://github.com.helper GIT_CONFIG_VALUE_1="!gh auth git-credential"
-      fi
-      shift
-      IFS= read -r -d "" GH_TOKEN <&3 || exit
-      if [ -n "$GH_TOKEN" ]; then export GH_TOKEN; fi
-      exec 3<&-
-      exec "$@"' _ "$helper" "${fetch[@]}" 3< <(printf '%s\0' "$token") || return
-  fi
+  (
+    if [ "$fetch_output" = quiet-fetch ]; then exec 2>/dev/null; fi
+    if [ "$DRY_RUN" = 1 ] || [ -z "$token$helper" ]; then
+      run_install "${fetch[@]}"
+    else
+      # Pass the credential on a private descriptor instead of a command argument.
+      # shellcheck disable=SC2016
+      install_env bash -c '
+        if [ "$1" = gh ]; then
+          export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.https://github.com.helper GIT_CONFIG_VALUE_0=
+          export GIT_CONFIG_KEY_1=credential.https://github.com.helper GIT_CONFIG_VALUE_1="!gh auth git-credential"
+        fi
+        shift
+        IFS= read -r -d "" GH_TOKEN <&3 || exit
+        if [ -n "$GH_TOKEN" ]; then export GH_TOKEN; fi
+        exec 3<&-
+        exec "$@"' _ "$helper" "${fetch[@]}" 3< <(printf '%s\0' "$token")
+    fi
+  ) || return
   run_install git -C "$dir" checkout --quiet --detach FETCH_HEAD
 }
 
