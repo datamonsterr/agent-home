@@ -50,7 +50,7 @@ run() {
 # run_sh 'shell string': same as run, for pipelines (curl | sh).
 run_sh() {
   if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] %s\n' "$(redact "$1")"; return 0; fi
-  bash -c "$1"
+  bash -o pipefail -c "$1"
 }
 
 # backup PATH: move an existing file/link aside with a timestamped suffix.
@@ -230,7 +230,7 @@ is_arch() { [ -f /etc/arch-release ]; }
 # install_tool NAME: install a manifest tool unless already at its pin
 # (or, for unpinned tools, present at all). Prefers the `arch` command on Arch.
 install_tool() {
-  local name=$1 pin check cmd
+  local name=$1 pin check cmd current='' present=0
   pin=$(tool_field "$name" version); check=$(tool_field "$name" check)
   if [ -z "$pin" ]; then
     if [ "$DRY_RUN" = 1 ]; then
@@ -240,11 +240,21 @@ install_tool() {
     fi
   fi
   at_pinned_version "$name" && return 0
+  if [ "$DRY_RUN" != 1 ] && [ -n "$check" ] && current=$(bash -c "$check" 2>/dev/null); then
+    present=1
+    current=${current%%$'\n'*}
+  fi
   cmd=$(tool_field "$name" install)
   if is_arch && [ -n "$(tool_field "$name" arch)" ]; then cmd=$(tool_field "$name" arch); fi
   [ "$cmd" = builtin ] && die "install_tool: $name is installed by its component"
   log "install $name ${pin:+($pin)}"
-  run_sh "$cmd"
+  if ! run_sh "$cmd"; then
+    if [ "$present" = 1 ]; then
+      warn "$name upgrade to ${pin:-pin} failed; keeping ${current:-installed version}"
+      return 0
+    fi
+    die "failed to install $name${pin:+ ($pin)}"
+  fi
 }
 
 # systemd_user_enable UNIT: daemon-reload + enable --now, skipped when no user bus (containers).

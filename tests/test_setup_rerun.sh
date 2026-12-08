@@ -170,4 +170,72 @@ if grep -Eq 'fixture-(context|router|typesafe|cloud|oxion)' "$sandbox/"*.log; th
   echo 'setup exposed a credential' >&2
   exit 1
 fi
-echo 'PASS: keyless install, keys-only rerun, no-op rerun and secret-free doctor'
+
+# Present-but-old tools whose upgrades fail (npm EEXIST, curl|bash failure) warn
+# and continue; absent tools whose installs fail abort setup.
+up_home=$sandbox/upgrade-home
+up_stubs=$sandbox/upgrade-stubs
+up_sysbin=$sandbox/upgrade-sysbin
+mkdir -p "$up_home/.local/bin" "$up_home/.local/opt" "$up_stubs" "$up_sysbin"
+for cmd in awk basename bash cat chmod cmp cp cut date dirname env envsubst find grep head install jq ln mkdir mktemp mv readlink rm rmdir sed sh sort stat tail tee test touch tr uname wc; do
+  if p=$(command -v "$cmd" 2>/dev/null); then ln -sf "$p" "$up_sysbin/$cmd"; fi
+done
+claude_pin=$(jq -er '.tools[]|select(.name=="claude")|.version' "$MANIFEST")
+codex_pin=$(jq -er '.tools[]|select(.name=="codex")|.version' "$MANIFEST")
+opencode_pin=$(jq -er '.tools[]|select(.name=="opencode")|.version' "$MANIFEST")
+cat >"$up_stubs/curl" <<'STUB'
+#!/usr/bin/env bash
+echo 'curl: simulated network failure' >&2
+exit 22
+STUB
+cat >"$up_stubs/npm" <<'STUB'
+#!/usr/bin/env bash
+echo 'npm error code EEXIST' >&2
+exit 1
+STUB
+cat >"$up_stubs/claude" <<'STUB'
+#!/usr/bin/env bash
+echo '0.0.1-old (Claude Code)'
+STUB
+cat >"$up_home/.local/opt/codex-bin" <<'STUB'
+#!/usr/bin/env bash
+echo 'codex-cli 0.0.1-old'
+STUB
+ln -s "$up_home/.local/opt/codex-bin" "$up_home/.local/bin/codex"
+cat >"$up_stubs/agy" <<'STUB'
+#!/usr/bin/env bash
+echo 'agy 1.0.0'
+STUB
+cat >"$up_stubs/opencode" <<STUB
+#!/usr/bin/env bash
+echo '$opencode_pin'
+STUB
+chmod +x "$up_stubs/"{curl,npm,claude,agy,opencode} "$up_home/.local/opt/codex-bin"
+
+run_agents() {
+  HOME="$up_home" XDG_CONFIG_HOME="$up_home/.config" XDG_DATA_HOME="$up_home/.local/share" \
+    AH_BIN_DIR="$up_home/.local/bin" PATH="$up_stubs:$up_sysbin" \
+    "$repo/setup.sh" "$@"
+}
+
+run_agents --only agents,configs >"$sandbox/upgrade-warn.log" 2>&1
+grep -Fq "warn claude upgrade to $claude_pin failed; keeping 0.0.1-old (Claude Code)" "$sandbox/upgrade-warn.log"
+grep -Fq "warn codex upgrade to $codex_pin failed; keeping codex-cli 0.0.1-old" "$sandbox/upgrade-warn.log"
+test -f "$up_home/.claude/settings.json"
+
+rm -f "$up_home/.local/bin/codex" "$up_home/.claude/settings.json"
+if run_agents --only agents,configs >"$sandbox/absent-codex.log" 2>&1; then
+  echo 'expected absent codex install failure to abort setup' >&2
+  exit 1
+fi
+grep -Fq "error: failed to install codex ($codex_pin)" "$sandbox/absent-codex.log"
+test ! -e "$up_home/.claude/settings.json"
+
+rm -f "$up_stubs/claude"
+if run_agents --only agents >"$sandbox/absent-claude.log" 2>&1; then
+  echo 'expected absent claude curl|bash failure to abort setup' >&2
+  exit 1
+fi
+grep -Fq "error: failed to install claude ($claude_pin)" "$sandbox/absent-claude.log"
+
+echo 'PASS: keyless install, keys-only rerun, no-op rerun, upgrade-failure fallback and secret-free doctor'
