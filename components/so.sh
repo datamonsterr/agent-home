@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # SO: built from the pinned commit, web UI embedded, so.service user unit.
 main() {
-  local dir=$AH_SRC_DIR/so rev
+  local dir=$AH_SRC_DIR/so rev target_dir
   rev=$(tool_field so version)
   git_checkout https://github.com/datamonsterr/so.git "$dir" "$rev"
   if [ "$DRY_RUN" != 1 ] && [ -x "$AH_BIN_DIR/so" ] && [ "$(install_env git -C "$dir" rev-parse HEAD)" = "$rev" ] \
@@ -11,7 +11,15 @@ main() {
     run_install pnpm -C "$dir/web" install --frozen-lockfile
     run_install pnpm -C "$dir/web" build
     run_install cargo build --release --locked --manifest-path "$dir/Cargo.toml" -p so
-    run install -Dm755 "$dir/target/release/so" "$AH_BIN_DIR/so"
+    target_dir=${CARGO_TARGET_DIR:-$dir/target}
+    if [ "$DRY_RUN" = 1 ]; then
+      log 'would resolve the Cargo target directory during setup'
+    else
+      target_dir=$(install_env cargo metadata --locked --offline --format-version 1 --no-deps \
+        --manifest-path "$dir/Cargo.toml" | jq -er '.target_directory | strings | select(length > 0)') \
+        || die 'could not resolve the SO Cargo target directory'
+    fi
+    run install -Dm755 "$target_dir/release/so" "$AH_BIN_DIR/so"
   fi
   # Secrets the router reads (key_file paths in config.toml).
   write_secret_env "$XDG_CONFIG_HOME/typesafe/typesafe.env" TYPESAFE_API_KEY

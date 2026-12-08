@@ -328,6 +328,7 @@ for name in AWS_SECRET_ACCESS_KEY GITHUB_TOKEN ANTHROPIC_API_KEY OPENAI_API_KEY 
   if [[ -v $name ]]; then printf '%s:%s\n' "$tool" "$name" >>"$HOME/inherited.log"; fi
 done
 if [ "$tool" = cargo ]; then
+  if [ "$1" = metadata ]; then printf '{"target_directory":"%s/dev/so/target"}\n' "$HOME"; exit 0; fi
   mkdir -p "$HOME/dev/so/target/release"
   printf '#!/bin/bash\nexit 0\n' >"$HOME/dev/so/target/release/so"
 fi
