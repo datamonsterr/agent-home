@@ -162,7 +162,11 @@ for target in \
   [ -e "$target" ] && err "setup.sh --dry-run wrote target path: $target"
 done
 [ "$fail" -eq "$before_fail" ] && pass "setup.sh --dry-run succeeded cleanly without writing target configs"
-[ -z "$(find "$tmp_home" -mindepth 1 -print -quit)" ] || err "setup.sh --dry-run wrote to HOME"
+# Read-only `check` commands (opencode, rclone, cargo via rustup) may
+# initialise their own state dirs; setup itself must write nothing else.
+unexpected=$(find "$tmp_home" -mindepth 1 \( -path "$tmp_home/.rustup" -o -path "$tmp_home/.cargo" -o -path '*/opencode' -o -path '*/rclone' \) -prune -o -print |
+  grep -Ev "^$tmp_home/(\.config|\.local|\.local/share)$" || true)
+[ -z "$unexpected" ] || err "setup.sh --dry-run wrote to HOME: $unexpected"
 
 echo "==> 7. Validate components/skills.sh pinned-SHA fetch behavior (regression check)"
 b=$fail

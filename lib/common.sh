@@ -57,7 +57,8 @@ run_sh() {
 backup() {
   local p=$1
   [ -e "$p" ] || [ -L "$p" ] || return 0
-  run mv "$p" "$p.agent-home-bak.$AH_STAMP"
+  if [ "$DRY_RUN" = 1 ]; then log "would back up $p -> $p.agent-home-bak.$AH_STAMP"; return 0; fi
+  mv "$p" "$p.agent-home-bak.$AH_STAMP"
   warn "backed up $p -> $p.agent-home-bak.$AH_STAMP"
 }
 
@@ -202,7 +203,7 @@ merge_json() {
 # git_checkout URL DIR REF: clone or fast-forward DIR to REF (tag, branch or sha).
 git_checkout() {
   local url=$1 dir=$2 ref=$3
-  if [ "$DRY_RUN" != 1 ] && [[ "$ref" =~ ^[a-f0-9]{40}$ ]] &&
+  if [[ "$ref" =~ ^[a-f0-9]{40}$ ]] &&
     [ "$(git -C "$dir" rev-parse HEAD 2>/dev/null)" = "$ref" ]; then return 0; fi
   if [ -d "$dir/.git" ]; then
     run git -C "$dir" fetch --tags --quiet origin || return
@@ -210,7 +211,7 @@ git_checkout() {
     run mkdir -p "$(dirname "$dir")" || return
     run git clone --quiet "$url" "$dir" || return
   fi
-  if [ "$DRY_RUN" != 1 ] && [ -n "$(git -C "$dir" status --porcelain 2>/dev/null)" ]; then
+  if [ -d "$dir/.git" ] && [ -n "$(git -C "$dir" status --porcelain 2>/dev/null)" ]; then
     warn "$dir has local changes; leaving it at its current commit"; return 0
   fi
   run git -C "$dir" -c advice.detachedHead=false checkout --quiet "$ref"
@@ -224,7 +225,6 @@ at_pinned_version() {
   local name=$1 pin cmd out
   pin=$(tool_field "$name" version); cmd=$(tool_field "$name" check)
   [ -n "$cmd" ] && [ -n "$pin" ] || return 1
-  [ "$DRY_RUN" != 1 ] || return 1
   out=$(bash -c "$cmd" 2>/dev/null | head -1) || return 1
   case "$out" in *"$pin"*) ok "$name $pin already installed"; return 0 ;; esac
   return 1
@@ -238,14 +238,10 @@ install_tool() {
   local name=$1 pin check cmd current='' present=0
   pin=$(tool_field "$name" version); check=$(tool_field "$name" check)
   if [ -z "$pin" ]; then
-    if [ "$DRY_RUN" = 1 ]; then
-      if have "${check%% *}"; then ok "$name present"; return 0; fi
-    elif bash -c "$check" >/dev/null 2>&1; then
-      ok "$name present"; return 0
-    fi
+    if bash -c "$check" >/dev/null 2>&1; then ok "$name present"; return 0; fi
   fi
   at_pinned_version "$name" && return 0
-  if [ "$DRY_RUN" != 1 ] && [ -n "$check" ] && current=$(bash -c "$check" 2>/dev/null); then
+  if [ -n "$check" ] && current=$(bash -c "$check" 2>/dev/null); then
     present=1
     current=${current%%$'\n'*}
   fi
@@ -264,10 +260,10 @@ install_tool() {
 
 # systemd_user_enable UNIT: daemon-reload + enable --now, skipped when no user bus (containers).
 systemd_user_enable() {
-  if [ "$DRY_RUN" != 1 ] && ! systemctl --user show-environment >/dev/null 2>&1; then
+  if ! systemctl --user show-environment >/dev/null 2>&1; then
     warn "no systemd user session; enable $1 later with: systemctl --user enable --now $1"; return 0
   fi
-  if [ "$DRY_RUN" != 1 ] && [ "${2:-}" != restart ] &&
+  if [ "${2:-}" != restart ] &&
     systemctl --user is-enabled --quiet "$1" && systemctl --user is-active --quiet "$1"; then return 0; fi
   run systemctl --user daemon-reload
   run systemctl --user enable --now "$1"

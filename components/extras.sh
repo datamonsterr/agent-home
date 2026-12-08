@@ -5,7 +5,7 @@ main() {
   for t in uv hf shellcheck gitleaks; do install_tool "$t"; done
   if have orca-ide || [ "$DRY_RUN" = 1 ]; then
     local plugins
-    if [ "$DRY_RUN" = 1 ]; then run orca-ide plugin install vzxxbacq.colab
+    if ! have orca-ide; then run orca-ide plugin install vzxxbacq.colab
     elif plugins=$(orca-ide --environment local plugin list 2>/dev/null); then
       if grep -q vzxxbacq.colab <<<"$plugins"; then ok "orca-colab plugin present"
       else
