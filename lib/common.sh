@@ -105,13 +105,28 @@ place_link() {
 AH_TEMPLATE_VARS='${HOME} ${AH_BIN_DIR} ${AH_SRC_DIR} ${XDG_CONFIG_HOME} ${XDG_DATA_HOME} ${OPENROUTER_API_KEY} ${CONTEXT7_API_KEY} ${ZAI_API_KEY} ${TYPESAFE_API_KEY} ${OXIONAI_API_KEY} ${HF_TOKEN} ${CLOUDFLARE_ACCOUNT_ID} ${CLOUDFLARE_API_TOKEN} ${RESTIC_PASSWORD_FILE} ${RESTIC_LOCAL_REPO} ${RESTIC_OFFSITE_REPO}'
 
 # render TEMPLATE: print the template with allowed ${VARS} substituted.
-render() (
+render() {
   have envsubst || die "envsubst not found (install gettext)"
-  local vars
-  read -ra vars <<< "${AH_TEMPLATE_VARS//[\$\{\}]/}"
-  export "${vars[@]}"
-  envsubst "$AH_TEMPLATE_VARS" <"$1"
-)
+  local template=$1 contents name
+  local -a allowed selected=()
+  contents=$(<"$template") || return
+  read -ra allowed <<< "${AH_TEMPLATE_VARS//[\$\{\}]/}"
+  for name in "${allowed[@]}"; do
+    if [[ "$contents" == *"\${$name}"* || "$contents" =~ \$"$name"([^[:alnum:]_]|$) ]]; then
+      selected+=("$name")
+    fi
+  done
+  # Send only referenced variables over a private descriptor, never in argv.
+  # shellcheck disable=SC2016
+  env -i PATH="$PATH" bash -c '
+    while IFS= read -r -d "" name <&3 && IFS= read -r -d "" value <&3; do
+      export "$name=$value"
+    done
+    exec 3<&-
+    exec envsubst "$1"' _ "$AH_TEMPLATE_VARS" <"$template" 3< <(
+      for name in "${selected[@]}"; do printf '%s\0%s\0' "$name" "${!name:-}"; done
+    )
+}
 
 # place_file SRC DEST [MODE]: copy (rendering *.tmpl) to DEST.
 # Same content -> no-op. Different content -> backup, then write.
@@ -130,7 +145,7 @@ place_file() {
   if [ -f "$dest" ] && cmp -s "$tmp" "$dest"; then rm -f "$tmp"; ok "unchanged $dest"; return 0; fi
   mkdir -p "$(dirname "$dest")"
   backup "$dest"
-  install -m "$mode" "$tmp" "$dest"
+  run_install install -m "$mode" "$tmp" "$dest"
   rm -f "$tmp"
   ok "wrote $dest"
 }
@@ -245,8 +260,9 @@ merge_json() {
   have jq || die "jq not found"
   tmp=$(mktemp); new=$(mktemp)
   case "$src" in *.tmpl) render "$src" >"$tmp" ;; *) cat "$src" >"$tmp" ;; esac
-  if [ ! -f "$dest" ]; then cp "$tmp" "$new"; else
-    jq -s --arg preserve "$preserve" --arg force "$precedence" '
+  if [ ! -f "$dest" ]; then run_install cp "$tmp" "$new"; else
+    # shellcheck disable=SC2016
+    install_env jq -s --arg preserve "$preserve" --arg force "$precedence" '
       .[0] as $old | .[1] as $tpl
       | (if $force == "1" then $old * $tpl else $tpl * $old end)
       | if ($old.hooks // null) != null and ($tpl.hooks // null) != null then
@@ -258,10 +274,11 @@ merge_json() {
         else . end' "$dest" "$tmp" >"$new"
   fi
   rm -f "$tmp"
-  if [ -f "$dest" ] && jq -e --slurpfile a "$new" '. == $a[0]' "$dest" >/dev/null 2>&1; then rm -f "$new"; ok "unchanged $dest"; return 0; fi
+  # shellcheck disable=SC2016
+  if [ -f "$dest" ] && install_env jq -e --slurpfile a "$new" '. == $a[0]' "$dest" >/dev/null 2>&1; then rm -f "$new"; ok "unchanged $dest"; return 0; fi
   mkdir -p "$(dirname "$dest")"
-  [ -f "$dest" ] && run cp -p --backup=numbered --no-target-directory -- "$dest" "$dest.agent-home-bak.$AH_STAMP"
-  install -m 0600 "$new" "$dest"; rm -f "$new"
+  [ -f "$dest" ] && run_install cp -p --backup=numbered --no-target-directory -- "$dest" "$dest.agent-home-bak.$AH_STAMP"
+  run_install install -m 0600 "$new" "$dest"; rm -f "$new"
   ok "merged $dest"
 }
 

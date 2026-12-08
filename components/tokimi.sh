@@ -142,11 +142,15 @@ main() {
 # Upstream Antigravity hooks are project-scoped. Also install the shared runner
 # in the CLI's user config.
 tokimi_global_agy() (
-  local dir=$1 root=$HOME/.gemini/config tmp hook
+  local dir=$1 root=$HOME/.gemini/config tmp hook script=$1/hooks/tokimi-run.js
   tokimi_paths_writable "$root/hooks.json" "$root/rules/tokimi.md" || return 0
+  if ! tokimi_paths_writable "$script" || [ ! -f "$script" ] || [ ! -r "$script" ]; then
+    warn 'skipping the Tokimi user hook because its runner is unavailable'
+    return 0
+  fi
   tmp=$(mktemp)
   trap 'rm -f -- "$tmp"' EXIT
-  hook=$(printf 'node %q' "$dir/hooks/tokimi-run.js")
+  hook=$(printf 'node %q' "$script")
   jq -n --arg hook "$hook" '{tokimi:{PreToolUse:[{matcher:"run_command",hooks:[{type:"command",command:$hook,timeout:10}]}]}}' >"$tmp"
   merge_json "$tmp" "$root/hooks.json" '' 1
   place_once "$dir/.agents/rules/tokimi.md" "$root/rules/tokimi.md"

@@ -21,7 +21,7 @@ install_agy() (
   if [ "$DRY_RUN" != 1 ]; then tmp=$(mktemp -d) || return; trap 'rm -rf -- "$tmp"' EXIT; fi
   download_verified "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.25-4542227695927296/$asset" "$tmp/agy.tar.gz" "$digest" sha512sum || { warn 'cannot download or verify agy'; return 1; }
   run tar -xzf "$tmp/agy.tar.gz" -C "$tmp" antigravity || return
-  run install -Dm755 "$tmp/antigravity" "$AH_BIN_DIR/agy"
+  run_install install -Dm755 "$tmp/antigravity" "$AH_BIN_DIR/agy"
 )
 
 main() {

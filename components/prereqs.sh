@@ -15,7 +15,7 @@ install_node() (
   esac
   if [ "$DRY_RUN" != 1 ]; then tmp=$(mktemp -d) || return; trap 'rm -rf -- "$tmp"' EXIT; fi
   download_verified "https://github.com/jdx/mise/releases/download/v2026.12.4/mise-v2026.12.4-$platform" "$tmp/mise" "$digest" || { warn 'cannot download or verify mise'; return 1; }
-  run install -Dm755 "$tmp/mise" "$AH_BIN_DIR/mise" || return
+  run_install install -Dm755 "$tmp/mise" "$AH_BIN_DIR/mise" || return
   run_install "$AH_BIN_DIR/mise" use -g node@24.23.0
 )
 

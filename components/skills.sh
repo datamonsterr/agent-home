@@ -78,7 +78,7 @@ main() {
           [ -n "$subpath" ] && src_path="$src_path/$subpath"
           if [ "$DRY_RUN" != 1 ] && [ -n "$subpath" ] && [ -d "$src_path" ]; then
             for lf in LICENSE LICENSE.txt LICENSE.md NOTICE NOTICE.txt; do
-              [ -f "${fetched_repos[$key]}/$lf" ] && [ ! -f "$src_path/$lf" ] && cp "${fetched_repos[$key]}/$lf" "$src_path/$lf"
+              [ -f "${fetched_repos[$key]}/$lf" ] && [ ! -f "$src_path/$lf" ] && run_install cp "${fetched_repos[$key]}/$lf" "$src_path/$lf"
             done
           fi
           skills_add "$src_path" --category "$c" ;;

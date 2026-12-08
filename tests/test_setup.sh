@@ -269,7 +269,9 @@ EOF
 
 tokimi_selective_targets() {
   mkdir -p "$fixture/home/dev/tokimi/.git" "$fixture/claude-target" "$fixture/plugin-target" \
-    "$fixture/opencode/plugins/tokimi"
+    "$fixture/opencode/plugins/tokimi" "$fixture/home/.gemini/antigravity-cli" \
+    "$fixture/home/dev/tokimi/.agents/rules"
+  printf 'fixture\n' >"$fixture/home/dev/tokimi/.agents/rules/tokimi.md"
   ln -s "$fixture/claude-target" "$fixture/claude"
   ln -s "$fixture/plugin-target" "$fixture/opencode/plugins/tokimi/tokimi-hooks"
   cat >"$fixture/bin/git" <<'EOF'
@@ -297,6 +299,7 @@ EOF
     || fail 'Tokimi did not skip the linked harness destinations independently'
   [ -f "$fixture/home/copilot.log" ] || fail 'linked harnesses blocked the safe Copilot setup'
   [ ! -e "$fixture/home/claude.log" ] || fail 'linked Claude config still invoked the plugin installer'
+  [ ! -e "$fixture/home/.gemini/config/hooks.json" ] || fail 'Tokimi registered an unavailable AgY user hook'
   [ -z "$(ls -A "$fixture/claude-target")$(ls -A "$fixture/plugin-target")" ] || fail 'Tokimi modified a linked harness target'
 }
 
@@ -338,6 +341,20 @@ EOF
   printf '#!/bin/bash\nprintf "1.5.25\\n"\n' >"$fixture/bin/agy"
   printf '#!/bin/bash\nexit 1\n' >"$fixture/bin/systemctl"
   for tool in claude codex opencode; do printf '#!/bin/bash\nexit 1\n' >"$fixture/bin/$tool"; done
+  cat >"$fixture/bin/install" <<'EOF'
+#!/bin/bash
+set -eu
+case "$1:$2" in
+  -Dm755:*/target/release/so) tool=so-copy ;;
+  -m:*) tool=config-copy ;;
+  *) exit 2 ;;
+esac
+printf '%s\n' "$tool" >>"$HOME/tools.log"
+for name in AWS_SECRET_ACCESS_KEY ANTHROPIC_API_KEY ARBITRARY_MARKER_SECRET; do
+  if [[ -v $name ]]; then printf '%s:%s\n' "$tool" "$name" >>"$HOME/inherited.log"; fi
+done
+exec /usr/bin/install "$@"
+EOF
   chmod +x "$fixture/bin/"*
 
   env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
@@ -347,11 +364,171 @@ EOF
     ANTHROPIC_API_KEY=fixture-ambient-value OPENAI_API_KEY=fixture-ambient-value \
     ARBITRARY_MARKER_SECRET=fixture-ambient-value "$ROOT/setup.sh" --only agents,so \
     >"$fixture/setup.log" 2>&1 || fail 'npm or SO build fixture did not complete'
-  for tool in npm pnpm-install pnpm-build cargo; do
+  for tool in npm pnpm-install pnpm-build cargo so-copy config-copy; do
     grep -Fxq "$tool" "$fixture/home/tools.log" || fail "missing installer/build call: $tool"
   done
-  [ ! -e "$fixture/home/inherited.log" ] || fail 'npm and SO build inherited ambient credentials'
+  if [ -e "$fixture/home/inherited.log" ]; then
+    sort -u "$fixture/home/inherited.log" >&2
+    fail 'installer, build or file-copy command inherited ambient credentials'
+  fi
   if grep -Fq 'fixture-ambient-value' "$fixture/setup.log"; then fail 'setup logged a credential value'; fi
+}
+
+template_render_environment() {
+  cat >"$fixture/bin/envsubst" <<'EOF'
+#!/bin/bash
+set -eu
+test "$OPENROUTER_API_KEY" = fixture-render-only
+test "$HOME" != ''
+printf 'renderer invoked\n' >"$HOME/render-proof"
+for name in AWS_SECRET_ACCESS_KEY NPM_TOKEN CONTEXT7_API_KEY ARBITRARY_MARKER_SECRET; do
+  if [[ -v $name ]]; then printf '%s\n' "$name" >>"$HOME/render-inherited"; fi
+done
+case "$*" in *fixture-*) exit 2 ;; esac
+exec /usr/bin/envsubst "$@"
+EOF
+  chmod +x "$fixture/bin/envsubst"
+  # shellcheck disable=SC2016
+  printf '%s\n' '{"path":"$HOME","key":"${OPENROUTER_API_KEY}"}' >"$fixture/input.tmpl"
+  # shellcheck disable=SC2016
+  env -i HOME="$fixture/home" PATH="$fixture/bin:/usr/bin:/bin" TMPDIR="$fixture/tmp" AH_ROOT="$ROOT" \
+    AWS_SECRET_ACCESS_KEY=fixture-ambient NPM_TOKEN=fixture-ambient CONTEXT7_API_KEY=fixture-unused \
+    ARBITRARY_MARKER_SECRET=fixture-ambient OPENROUTER_API_KEY=fixture-render-only \
+    bash -euc '. "$AH_ROOT/lib/common.sh"; place_config_file "$1" "$HOME/config.json" 0600' _ "$fixture/input.tmpl" \
+    >"$fixture/setup.log" 2>&1 || fail 'template fixture could not render'
+  [ -f "$fixture/home/render-proof" ] || fail 'template fixture never reached envsubst'
+  if [ -f "$fixture/home/render-inherited" ]; then
+    sort -u "$fixture/home/render-inherited" >&2
+    fail 'envsubst inherited variables outside the selected template'
+  fi
+  jq -e --arg home "$fixture/home" '.path == $home and .key == "fixture-render-only"' "$fixture/home/config.json" >/dev/null \
+    || fail 'configured template variables were not rendered'
+  [ "$(stat -c %a "$fixture/home/config.json")" = 600 ] || fail 'rendered private config lost its mode'
+  if grep -Fq 'fixture-render-only' "$fixture/setup.log"; then fail 'template rendering printed a fixture secret'; fi
+}
+
+claude_admission() {
+  local claude="$fixture/home/.claude" target="$fixture/linked-hooks"
+  mkdir -p "$claude" "$target"
+  ln -s "$target" "$claude/hooks"
+  printf '%s\n' '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"user-hook"},{"type":"command","command":"orca-hook"}]}]}}' \
+    >"$claude/settings.json"
+  setup --only configs || fail 'setup could not handle a protected Claude hook path'
+  [ "$(readlink "$claude/hooks")" = "$target" ] && [ -z "$(ls -A "$target")" ] \
+    || fail 'setup modified Claude linked hooks'
+  jq -e '[.hooks.PreToolUse[].hooks[].command] | sort == ["orca-hook","user-hook"]' "$claude/settings.json" >/dev/null \
+    || fail 'setup registered the admission hook despite the protected destination'
+
+  unlink "$claude/hooks"
+  local hook="$claude/hooks/mem-admission.sh"
+  mkdir "$claude/hooks"
+  install -m 0755 "$ROOT/config/claude/hooks/mem-admission.sh" "$target/admission.sh"
+  ln -s "$target/admission.sh" "$hook"
+  setup --only configs || fail 'setup could not handle a protected Claude hook file'
+  [ "$(readlink "$hook")" = "$target/admission.sh" ] || fail 'setup replaced the linked Claude hook file'
+  cmp -s "$ROOT/config/claude/hooks/mem-admission.sh" "$target/admission.sh" \
+    || fail 'setup modified the linked Claude hook file'
+  jq -e '[.hooks.PreToolUse[].hooks[].command] | sort == ["orca-hook","user-hook"]' "$claude/settings.json" >/dev/null \
+    || fail 'setup registered a linked admission hook'
+
+  unlink "$hook"
+  setup --only configs || fail 'fresh managed hook setup failed'
+  cmp -s "$ROOT/config/claude/hooks/mem-admission.sh" "$hook" && [ -x "$hook" ] \
+    || fail 'fresh managed hook was not installed as an executable'
+  setup --only configs || fail 'setup rejected an existing usable admission hook'
+  jq -e --arg hook "$hook" '[.hooks.PreToolUse[].hooks[].command] | sort == ([$hook,"orca-hook","user-hook"] | sort)' \
+    "$claude/settings.json" >/dev/null || fail 'usable hook or existing user hooks were lost or duplicated'
+}
+
+mcp_destinations() {
+  local agy="$fixture/home/.gemini/config/mcp_config.json"
+  local oc="$fixture/home/.config/opencode/opencode.json" codex="$fixture/home/.codex/config.toml"
+  local path changed=0
+  mkdir -p "$(dirname "$agy")" "$(dirname "$oc")" "$(dirname "$codex")"
+  printf '#!/bin/bash\nexit 0\n' >"$fixture/bin/claude"
+  chmod +x "$fixture/bin/claude"
+  printf '%s\n' '{"mcpServers":{"context7":{"serverUrl":"https://example.invalid/agy","headers":{"CONTEXT7_API_KEY":"user-defined"},"oauth":true}}}' >"$agy"
+  printf '%s\n' '{"mcp":{"servers":{"context7":{"type":"remote","url":"https://example.invalid/opencode","headers":{"CONTEXT7_API_KEY":"user-defined"},"oauth":{"clientId":"example"}}}}}' >"$oc"
+  printf '%s\n' '[mcp_servers.context7]' 'url = "https://example.invalid/codex"' 'bearer_token_env_var = "USER_AUTH"' \
+    '[mcp_servers.context7.http_headers]' 'CONTEXT7_API_KEY = "user-defined"' >"$codex"
+  for path in "$agy" "$oc" "$codex"; do cp "$path" "$path.before"; done
+  mcp_setup() {
+    env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
+      CONTEXT7_API_KEY="$1" "$ROOT/setup.sh" --only mcp >"$fixture/setup.log" 2>&1
+  }
+  mcp_setup fixture-provider-key || fail 'MCP destination fixture failed'
+  for path in "$agy" "$oc" "$codex"; do
+    if ! cmp -s "$path" "$path.before"; then printf 'Custom entry changed: %s\n' "${path##*/}" >&2; changed=1; fi
+  done
+  [ "$changed" -eq 0 ] || fail 'setup changed custom MCP endpoints or auth policy'
+
+  # An official URL with existing OAuth is also a user choice.
+  jq '.mcp.servers.context7.url = "https://mcp.context7.com/mcp"' "$oc.before" >"$oc"
+  cp "$oc" "$oc.before"
+  mcp_setup fixture-provider-key || fail 'MCP setup rejected an existing OAuth entry'
+  cmp -s "$oc" "$oc.before" || fail 'official URL did not preserve existing OAuth policy'
+
+  # Legacy schema migration must keep a custom destination and existing auth.
+  printf '%s\n' '{"mcp":{"context7":{"type":"remote","url":"https://example.invalid/legacy","enabled":false,"headers":{"Authorization":"user-defined"}}}}' >"$oc"
+  mcp_setup fixture-provider-key || fail 'legacy MCP migration failed'
+  jq -e '.mcp.servers.context7 | .url == "https://example.invalid/legacy" and .disabled and .headers == {Authorization:"user-defined"}' "$oc" >/dev/null \
+    || fail 'legacy migration changed custom destination or auth'
+
+  printf '%s\n' '{"mcp":{"context7":{"type":"remote","url":"https://example.invalid/legacy","headers":{"Authorization":"legacy-auth"}},"servers":{"context7":{"type":"remote","url":"https://example.invalid/current","oauth":true}}}}' >"$oc"
+  mcp_setup fixture-provider-key || fail 'overlapping OpenCode MCP migration failed'
+  jq -e '.mcp.servers.context7 == {type:"remote",url:"https://example.invalid/current",oauth:true}' "$oc" >/dev/null \
+    || fail 'legacy migration mixed auth between distinct OpenCode endpoints'
+
+  printf '%s\n' 'mcp_servers."context7" = { url = "https://example.invalid/codex", http_headers = { Authorization = "user-auth" } }' >"$codex"
+  cp "$codex" "$codex.before"
+  mcp_setup fixture-provider-key || fail 'MCP setup failed on a quoted Codex declaration'
+  cmp -s "$codex" "$codex.before" || fail 'setup changed a quoted Codex declaration'
+
+  unlink "$agy"
+  printf '%s\n' '{}' >"$oc"
+  printf '%s\n' 'model = "user-model"' >"$codex"
+  mcp_setup fixture-provider-key || fail 'setup failed to configure missing MCP entries'
+  jq -e '.mcpServers.context7 | .serverUrl == "https://mcp.context7.com/mcp" and .headers.CONTEXT7_API_KEY == "fixture-provider-key"' "$agy" >/dev/null \
+    || fail 'missing Antigravity provider was not registered on the trusted endpoint'
+  jq -e '.mcp.servers.context7 | .url == "https://mcp.context7.com/mcp" and (.oauth == false) and .headers.CONTEXT7_API_KEY == "fixture-provider-key"' "$oc" >/dev/null \
+    || fail 'missing OpenCode provider was not registered with the intended auth policy'
+  python3 - "$codex" <<'PY' || fail 'missing Codex provider was not registered on the trusted endpoint'
+import sys, tomllib
+with open(sys.argv[1], 'rb') as file:
+    config = tomllib.load(file)
+server = config['mcp_servers']['context7']
+assert config['model'] == 'user-model'
+assert server['url'] == 'https://mcp.context7.com/mcp'
+assert server['http_headers'] == {'CONTEXT7_API_KEY': 'fixture-provider-key'}
+PY
+  for path in "$agy" "$oc" "$codex"; do
+    [ "$(stat -c %a "$path")" = 600 ] || fail 'keyed MCP config lost its private mode'
+    cp "$path" "$path.before"
+  done
+  mcp_setup fixture-other-key || fail 'MCP rerun failed'
+  for path in "$agy" "$oc" "$codex"; do
+    cmp -s "$path" "$path.before" || fail 'MCP rerun changed an existing credential policy'
+  done
+  if grep -Eq 'fixture-(provider|other)-key' "$fixture/setup.log"; then fail 'MCP setup logged a fixture credential'; fi
+}
+
+oxionai_destination() {
+  local config="$fixture/home/.config/opencode" key
+  key="$config/oxionai.key"
+  mkdir -p "$config"
+  jq '.providers.OxionAI.settings.baseURL = "https://example.invalid/provider"' "$ROOT/config/opencode/opencode.json" >"$config/opencode.json"
+  oxion_setup() {
+    env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
+      OXIONAI_API_KEY="$1" "$ROOT/setup.sh" --only mcp >"$fixture/setup.log" 2>&1
+  }
+  oxion_setup fixture-oxion || fail 'OpenCode provider setup failed'
+  [ ! -e "$key" ] || fail 'setup wrote a provider key for a custom OpenCode destination'
+  cp "$ROOT/config/opencode/opencode.json" "$config/opencode.json"
+  oxion_setup fixture-oxion || fail 'approved OpenCode provider setup failed'
+  [ "$(cat "$key")" = fixture-oxion ] && [ "$(stat -c %a "$key")" = 600 ] \
+    || fail 'approved OpenCode provider did not get a private key file'
+  oxion_setup fixture-other-oxion || fail 'OpenCode provider rerun failed'
+  [ "$(cat "$key")" = fixture-oxion ] || fail 'default setup changed an existing OpenCode key file'
 }
 
 config_directory_links() {
@@ -560,15 +737,24 @@ printf '%s\n' "$phase" >>"$HOME/claude-calls"
 for name in AWS_SECRET_ACCESS_KEY NPM_TOKEN ARBITRARY_MARKER_SECRET CONTEXT7_API_KEY OPENROUTER_API_KEY; do
   if [[ -v $name ]]; then printf '%s %s\n' "$phase" "$name" >>"$HOME/claude-inherited"; fi
 done
-if [ "$phase" = list ]; then
-  if [ -f "$HOME/claude-registered" ]; then cat "$HOME/claude-registered"; fi
-else
-  printf '%s: registered\n' "$7" >>"$HOME/claude-registered"
+if [ "$phase" != list ]; then
+  config="$CLAUDE_CONFIG_DIR/.claude.json"
+  [ -f "$config" ] || printf '{}\n' >"$config"
+  jq --arg name "$7" --arg url "$8" --arg header "${10}"     '.mcpServers[$name] = {url:$url, header:$header}' "$config" >"$config.next"
+  mv "$config.next" "$config"
 fi
 EOF
   chmod +x "$fixture/bin/claude"
-  local pass
-  for pass in first rerun; do
+  local pass config="$fixture/claude-config/.claude.json"
+  for pass in first rerun malformed unknown linked; do
+    case "$pass" in
+      malformed) printf '{broken\n' >"$config" ;;
+      unknown) printf '{"mcpServers":null}\n' >"$config" ;;
+      linked)
+        mv "$config" "$fixture/external-claude-config"
+        ln -s "$fixture/external-claude-config" "$config" ;;
+    esac
+    if [ -f "$config" ] && [ "$pass" != rerun ]; then cp "$config" "$fixture/config.before"; fi
     env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
       CLAUDE_CONFIG_DIR="$fixture/claude-config" XDG_RUNTIME_DIR="$fixture/runtime" \
       DBUS_SESSION_BUS_ADDRESS="unix:path=$fixture/runtime/bus" \
@@ -576,8 +762,13 @@ EOF
       ARBITRARY_MARKER_SECRET=fixture-ambient-value CONTEXT7_API_KEY=fixture-context \
       OPENROUTER_API_KEY=fixture-openrouter "$ROOT/setup.sh" --only mcp \
       >"$fixture/setup-$pass.log" 2>&1 || fail 'Claude MCP fixture failed to register'
+    case "$pass" in
+      malformed|unknown|linked)
+        cmp -s "$config" "$fixture/config.before" || fail 'setup changed protected or unreadable Claude MCP inventory' ;;
+    esac
   done
-  [ "$(cat "$fixture/home/claude-calls")" = $'list\nadd-context7\nadd-openrouter\nlist' ] \
+  [ -L "$config" ] || fail 'setup replaced a linked Claude inventory'
+  [ "$(cat "$fixture/home/claude-calls")" = $'add-context7\nadd-openrouter' ] \
     || fail 'Claude MCP inventory did not preserve regular and repeat registration'
   if [ -e "$fixture/home/claude-inherited" ]; then
     printf 'Inherited variable names by operation:\n' >&2
@@ -654,7 +845,8 @@ if [ "$#" -eq 0 ]; then
   set -- tokenimum tokenimum_install tokenimum_symlink skip symlink colab colab_without_orca colab_probe_environment orca_bots_probe_environment dry_run_probes tokimi_copilot tokimi_selective_targets \
     installer_environment config_directory_links config_root_aliases backup_preview backup_preview_no_envsubst only_csv skip_csv \
     claude_instructions claude_keybindings active_opencode_config nested_config_root \
-    so_checkout_environment tokimi_environment systemd_environment so_without_codex claude_mcp_environment tokimi_checkout_diagnostics
+    so_checkout_environment tokimi_environment systemd_environment so_without_codex claude_mcp_environment tokimi_checkout_diagnostics \
+    claude_admission mcp_destinations oxionai_destination template_render_environment
 fi
 for test_case in "$@"; do
   reset_fixture
@@ -665,7 +857,7 @@ for test_case in "$@"; do
     installer_environment|config_directory_links|config_root_aliases|active_opencode_config|nested_config_root) "$test_case" ;;
     claude_instructions|claude_keybindings) active_claude_config ;;
     so_checkout_environment|tokimi_environment|systemd_environment|so_without_codex) subprocess_environment ;;
-    claude_mcp_environment|tokimi_checkout_diagnostics) "$test_case" ;;
+    claude_mcp_environment|tokimi_checkout_diagnostics|claude_admission|mcp_destinations|oxionai_destination|template_render_environment) "$test_case" ;;
     backup_preview|backup_preview_no_envsubst) backup_preview ;;
     only_csv|skip_csv) component_lists ;;
     *) fail "unknown fixture: $test_case" ;;

@@ -19,7 +19,7 @@ main() {
         --manifest-path "$dir/Cargo.toml" | jq -er '.target_directory | strings | select(length > 0)') \
         || die 'could not resolve the SO Cargo target directory'
     fi
-    run install -Dm755 "$target_dir/release/so" "$AH_BIN_DIR/so"
+    run_install install -Dm755 "$target_dir/release/so" "$AH_BIN_DIR/so"
   fi
   # Secrets the router reads (key_file paths in config.toml).
   write_secret_env "$XDG_CONFIG_HOME/typesafe/typesafe.env" TYPESAFE_API_KEY

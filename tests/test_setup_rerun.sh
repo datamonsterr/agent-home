@@ -122,10 +122,11 @@ for tool in git curl sudo npm pnpm cargo node bun tkm systemctl orca-ide claude;
   ln -s dispatch "$sandbox/stubs/$tool"
 done
 mkdir -p "$AH_SRC_DIR/so/.git" "$AH_SRC_DIR/so/integrations/orca/skills/so-orca" \
-  "$AH_SRC_DIR/tokimi/.agents/rules" "$AH_SRC_DIR/tokimi/.git" "$AH_SRC_DIR/other-skill/.git" "$HOME/.orca/bots/workspace-cleanup"
+  "$AH_SRC_DIR/tokimi/.agents/rules" "$AH_SRC_DIR/tokimi/hooks" "$AH_SRC_DIR/tokimi/.git" "$AH_SRC_DIR/other-skill/.git" "$HOME/.orca/bots/workspace-cleanup"
 printf 'fixture\n' >"$AH_SRC_DIR/so/.git/HEAD"
 printf 'fixture\n' >"$AH_SRC_DIR/so/integrations/orca/skills/so-orca/SKILL.md"
 printf 'fixture\n' >"$AH_SRC_DIR/tokimi/.agents/rules/tokimi.md"
+printf '// fixture\n' >"$AH_SRC_DIR/tokimi/hooks/tokimi-run.js"
 cp "$sandbox/stubs/dispatch" "$AH_BIN_DIR/so"
 touch -d '1 minute ago' "$AH_SRC_DIR/so/.git/HEAD"
 

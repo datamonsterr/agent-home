@@ -13,7 +13,7 @@ install_uv() (
   download_verified "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-$target.tar.gz" "$tmp/uv.tar.gz" "$digest" || { warn 'cannot download or verify uv'; return 1; }
   run tar -xzf "$tmp/uv.tar.gz" -C "$tmp" --strip-components=1 "uv-$target/uv" "uv-$target/uvx" || return
   run mkdir -p "$AH_BIN_DIR" || return
-  run install -m 0755 "$tmp/uv" "$tmp/uvx" "$AH_BIN_DIR/"
+  run_install install -m 0755 "$tmp/uv" "$tmp/uvx" "$AH_BIN_DIR/"
 )
 
 install_gitleaks() (
@@ -27,7 +27,7 @@ install_gitleaks() (
   if [ "$DRY_RUN" != 1 ]; then tmp=$(mktemp -d) || return; trap 'rm -rf -- "$tmp"' EXIT; fi
   download_verified "https://github.com/gitleaks/gitleaks/releases/download/v$version/gitleaks_${version}_linux_$arch.tar.gz" "$tmp/gitleaks.tar.gz" "$digest" || { warn 'cannot download or verify Gitleaks'; return 1; }
   run tar -xzf "$tmp/gitleaks.tar.gz" -C "$tmp" gitleaks || return
-  run install -Dm755 "$tmp/gitleaks" "$AH_BIN_DIR/gitleaks"
+  run_install install -Dm755 "$tmp/gitleaks" "$AH_BIN_DIR/gitleaks"
 )
 
 main() {
