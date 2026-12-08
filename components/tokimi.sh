@@ -49,7 +49,7 @@ tokimi_target_writable() {
     pi)
       root=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}
       tokimi_paths_writable "$root/settings.json" "$root/git/.gitignore" &&
-        tokimi_trees_writable "$root/git/github.com/datamonsterr/tokimi" ;;
+        tokimi_trees_writable "$root/git" ;;
     opencode)
       root=${OPENCODE_CONFIG_DIR:-$XDG_CONFIG_HOME/opencode}
       tokimi_paths_writable "$root/AGENTS.md" "$root/plugins/tokimi.js" &&
@@ -69,17 +69,25 @@ tokimi_target_writable() {
 }
 
 main() {
-  local dir=$AH_SRC_DIR/tokimi
+  local dir=$AH_SRC_DIR/tokimi url=${TOKIMI_REPO:-} rev=${TOKIMI_REF:-} token=''
   local copilot_home=${COPILOT_HOME:-${TOKIMI_HOME:-$HOME}/.copilot}
-  git_checkout https://github.com/datamonsterr/tokimi.git "$dir" "$(tool_field tokimi version)" "${GH_TOKEN:-}"
-  write_secret_env "$XDG_CONFIG_HOME/tokimi/cloudflare.env" CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN
-  if [ "$DRY_RUN" = 1 ]; then
-    log 'detect and update Tokimi for harnesses with writable config paths, including first-time Copilot setup'
-    return 0
+  local opencode=${OPENCODE_CONFIG_DIR:-$XDG_CONFIG_HOME/opencode}
+  if [ -z "$url" ]; then log 'TOKIMI_REPO unset; skipping optional tokimi integration'; return 0; fi
+  if [ -z "$rev" ]; then rev=$(tool_field tokimi version); fi
+  if [[ ! "$rev" =~ ^[0-9a-fA-F]{40}$ ]]; then die 'TOKIMI_REF must be a pinned 40-character commit SHA'; fi
+  if [ "$DRY_RUN" = 1 ]; then log 'would check out the configured Tokimi source and update eligible harnesses'; return 0; fi
+  case "$url" in https://github.com/*) token=${GH_TOKEN:-} ;; esac
+  if ! GIT_TERMINAL_PROMPT=0 git_checkout "$url" "$dir" "$rev" "$token" 2>/dev/null; then
+    if [[ "$url" != https://github.com/* ]] || ! have gh ||
+      ! GIT_TERMINAL_PROMPT=0 git_checkout "$url" "$dir" "$rev" "$token" gh 2>/dev/null; then
+      warn 'Tokimi checkout unavailable. Check Git access and the configured pin, then rerun.'
+      return 0
+    fi
   fi
+  write_secret_env "$XDG_CONFIG_HOME/tokimi/cloudflare.env" CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN
 
-  local detected mark label agent fresh_copilot=0 claude=0
-  local -a update=()
+  local detected mark label agent mode opencode_writable=0 piece
+  local -a update=() first=() applied=()
   detected=$(install_env node "$dir/bin/install.js" --list --no-color)
   while read -r mark label; do
     [ "$mark" = '✓' ] || continue
@@ -100,22 +108,46 @@ main() {
       *) die "unknown harness in pinned Tokimi inventory: $label" ;;
     esac
     tokimi_target_writable "$agent" "$dir" || { warn "skipping Tokimi setup for $agent"; continue; }
-    if [ "$agent" = copilot-cli ] && [ ! -e "$copilot_home/hooks/tokimi.json" ]; then
-      fresh_copilot=1
-      continue
-    fi
-    if [ "$agent" = claude ]; then claude=1; fi
-    update+=(--only "$agent")
+    mode=update
+    case "$agent" in
+      copilot-cli) [ -f "$copilot_home/hooks/tokimi.json" ] || mode=first ;;
+      claude) mode=first ;;
+      codex) grep -Fq '<!-- tokimi-begin -->' "${TOKIMI_HOME:-$HOME}/.codex/AGENTS.md" 2>/dev/null || mode=first ;;
+      opencode)
+        opencode_writable=1
+        [ -f "$opencode/plugins/tokimi/setup.cjs" ] || [ -f "$opencode/plugins/tokimi.js" ] || mode=first ;;
+    esac
+    if [ "$agent" != copilot-cli ] && integration_current "tokimi-$agent" "$rev"; then continue; fi
+    if [ "$mode" = first ]; then first+=(--only "$agent"); else update+=(--only "$agent"); fi
+    if [ "$agent" != copilot-cli ]; then applied+=("$agent"); fi
   done <<<"$detected"
 
   if [ "${#update[@]}" -gt 0 ]; then
     CI=1 run_install node "$dir/bin/install.js" --update "${update[@]}" --plugin-source "$dir"
   fi
-  if [ "$fresh_copilot" = 1 ]; then
-    CI=1 run_install node "$dir/bin/install.js" --only copilot-cli --plugin-source "$dir"
+  if [ "${#first[@]}" -gt 0 ]; then
+    CI=1 run_install node "$dir/bin/install.js" "${first[@]}" --plugin-source "$dir"
   fi
-  if [ "$claude" = 1 ] && have claude; then
-    run_install claude plugin marketplace add "$dir" || true
-    run_install claude plugin install tokimi@tokimi || true
+  for agent in "${applied[@]}"; do record_integration "tokimi-$agent" "$rev"; done
+  if [ "$opencode_writable" = 1 ] && [ -f "$opencode/plugins/tokimi/setup.cjs" ]; then
+    for piece in "$AH_ROOT"/config/opencode/plugins/tokimi/*; do
+      place_config_file "$piece" "$opencode/plugins/tokimi/${piece##*/}"
+    done
+  fi
+  if have agy || have antigravity-cli || [ -d "$HOME/.gemini/antigravity-cli" ]; then
+    tokimi_global_agy "$dir"
   fi
 }
+
+# Upstream Antigravity hooks are project-scoped. Also install the shared runner
+# in the CLI's user config.
+tokimi_global_agy() (
+  local dir=$1 root=$HOME/.gemini/config tmp hook
+  tokimi_paths_writable "$root/hooks.json" "$root/rules/tokimi.md" || return 0
+  tmp=$(mktemp)
+  trap 'rm -f -- "$tmp"' EXIT
+  hook=$(printf 'node %q' "$dir/hooks/tokimi-run.js")
+  jq -n --arg hook "$hook" '{tokimi:{PreToolUse:[{matcher:"run_command",hooks:[{type:"command",command:$hook,timeout:10}]}]}}' >"$tmp"
+  merge_json "$tmp" "$root/hooks.json" '' 1
+  place_once "$dir/.agents/rules/tokimi.md" "$root/rules/tokimi.md"
+)

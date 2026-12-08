@@ -6,14 +6,33 @@
 _SKILLS_CACHE_DIR=''
 _skills_cleanup() { if [ -n "${_SKILLS_CACHE_DIR:-}" ]; then rm -rf "$_SKILLS_CACHE_DIR"; fi; }
 
-main() {
-  local m=$AH_ROOT/skills/manifest.json bank=${OTHERSKILL_BANK_PATH:-$XDG_DATA_HOME/otherskill/bank}
-  local os_cmd=()
+link_core_skills() {
+  local name src file
+  for name in orca-cli orchestration use-so-mcp so-cli so-config so-orca use-otherskill tokenimum orca-artifacts; do
+    src=$HOME/.agents/skills/$name
+    [ -f "$src/SKILL.md" ] || continue
+    if [ ! -f "$HOME/.claude/skills/$name/SKILL.md" ]; then
+      place_link "$src" "$HOME/.claude/skills/$name"
+    fi
+    while IFS= read -r -d '' file; do
+      place_config_file "$file" "$HOME/.gemini/skills/$name/${file#"$src"/}"
+    done < <(find -H "$src" -type f -print0)
+  done
+}
+
+skills_add() {
+  local path=$1 os_cmd=()
+  shift
   if have otherskill; then os_cmd=(otherskill)
   elif [ -x "$XDG_DATA_HOME/otherskill/bin/otherskill" ]; then os_cmd=("$XDG_DATA_HOME/otherskill/bin/otherskill")
   elif [ -x "$AH_BIN_DIR/otherskill" ]; then os_cmd=("$AH_BIN_DIR/otherskill")
   else os_cmd=(bun "$AH_SRC_DIR/other-skill/otherskill.ts")
   fi
+  run_install "${os_cmd[@]}" add "$path" "$@" --home "$HOME" --scope global
+}
+
+main() {
+  local m=$AH_ROOT/skills/manifest.json bank=${OTHERSKILL_BANK_PATH:-$XDG_DATA_HOME/otherskill/bank}
   trap _skills_cleanup EXIT
   declare -A fetched_repos=()
   local n=0 repo_idx=0 row name action cats path upstream subpath ref c key repo_dir src_path lf
@@ -26,7 +45,18 @@ main() {
       case "$action" in
         vendor)
           path=$AH_ROOT/$(jq -r .path <<<"$row")
-          run "${os_cmd[@]}" add "$path" --category "$c" --home "$HOME" ;;
+          skills_add "$path" --category "$c" ;;
+        orca-bundle)
+          if [ "$DRY_RUN" = 1 ]; then
+            run orca-ide skills get "$name" --full
+          else
+            [ -n "$_SKILLS_CACHE_DIR" ] || _SKILLS_CACHE_DIR=$(mktemp -d)
+            path=$_SKILLS_CACHE_DIR/$name
+            mkdir -p "$path"
+            install_env orca-ide skills get "$name" --full --json | jq -er '.markdown' >"$path/SKILL.md"
+            skills_add "$path" --category "$c"
+          fi
+          ;;
         fetch)
           upstream=$(jq -r .upstream <<<"$row"); subpath=$(jq -r '.subpath // ""' <<<"$row"); ref=$(jq -r '.ref // "HEAD"' <<<"$row")
           key="$upstream@$ref"
@@ -51,12 +81,12 @@ main() {
               [ -f "${fetched_repos[$key]}/$lf" ] && [ ! -f "$src_path/$lf" ] && cp "${fetched_repos[$key]}/$lf" "$src_path/$lf"
             done
           fi
-          run "${os_cmd[@]}" add "$src_path" --category "$c" --home "$HOME" ;;
+          skills_add "$src_path" --category "$c" ;;
         *) continue ;;
       esac
       n=$((n + 1))
     done
   done < <(jq -c '.skills[]' "$m")
   ok "$n skill installs queued"
-  # Bot-local skills are restored by the orca-bots component.
+  link_core_skills
 }

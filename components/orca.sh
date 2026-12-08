@@ -1,7 +1,16 @@
 # shellcheck shell=bash
 # Orca IDE (stablyai/orca): AppImage extracted to ~/.local/opt/orca, CLI linked as orca-ide.
 main() {
-  at_pinned_version orca-ide && return 0
+  if ! at_pinned_version orca-ide; then install_orca; fi
+  local skills=$HOME/.agents/skills
+  if ! keep_config_directory_symlink "$skills/orca-cli/SKILL.md" &&
+    ! keep_config_symlink "$skills/orca-cli" && ! keep_config_symlink "$skills/orchestration"; then
+    run_install orca-ide skills install --skill orca-cli --skill orchestration --agent universal
+  fi
+  place_config_file "$AH_ROOT/config/orca/artifacts-skill.md" "$skills/orca-artifacts/SKILL.md"
+}
+
+install_orca() {
   local ver arch dir=$HOME/.local/opt/orca asset digest
   ver=$(tool_field orca-ide version)
   arch=$(uname -m)

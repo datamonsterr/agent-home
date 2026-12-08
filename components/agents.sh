@@ -16,11 +16,11 @@ install_agy() (
     1.5.25:aarch64:musl)
       asset=linux-arm-musl/cli_linux_arm64_musl.tar.gz
       digest=cb8e95157889f8b38b32eaa75b530473e602cdc800b7026ca30aae31fe3acd0ccfe7ad4f77f682350455f9507756811fe83d6835e7198eb89109cef1bf250195 ;;
-    *) die "no verified Antigravity CLI $version download for this platform" ;;
+    *) warn "no verified Antigravity CLI $version download for this platform"; return 1 ;;
   esac
-  if [ "$DRY_RUN" != 1 ]; then tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT; fi
-  download_verified "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.25-4542227695927296/$asset" "$tmp/agy.tar.gz" "$digest" sha512sum || die 'cannot download or verify agy'
-  run tar -xzf "$tmp/agy.tar.gz" -C "$tmp" antigravity
+  if [ "$DRY_RUN" != 1 ]; then tmp=$(mktemp -d) || return; trap 'rm -rf -- "$tmp"' EXIT; fi
+  download_verified "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.25-4542227695927296/$asset" "$tmp/agy.tar.gz" "$digest" sha512sum || { warn 'cannot download or verify agy'; return 1; }
+  run tar -xzf "$tmp/agy.tar.gz" -C "$tmp" antigravity || return
   run install -Dm755 "$tmp/antigravity" "$AH_BIN_DIR/agy"
 )
 

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # agent-home bootstrap: install the coding-agent toolchain and restore its config.
-# Usage: ./setup.sh [--dry-run] [--only a,b] [--skip a,b] [--force] [--allow-system-packages] [--list]
+# Usage: ./setup.sh [--dry-run] [--verify] [--only a,b] [--skip a,b] [--force] [--allow-system-packages] [--list]
 set -euo pipefail
 
 AH_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 export AH_ROOT
 
 # Order matters: later components use tools installed by earlier ones.
-DEFAULT_COMPONENTS=(prereqs agents orca so tokenimum tokimi otherskill skills configs mcp orca-bots services extras)
+DEFAULT_COMPONENTS=(prereqs agents orca configs so tokenimum tokimi otherskill skills mcp orca-bots services extras)
 OPTIONAL_COMPONENTS=(backup tts orca-colab)
 
 usage() {
@@ -15,6 +15,7 @@ usage() {
 Usage: ./setup.sh [options]
 
   --dry-run         Preview setup actions without applying them.
+  --verify          Inspect the installation without applying setup.
   --only a,b        Run only these components (may include optional ones).
   --skip a,b        Skip these components.
   --force           Overwrite tool-managed files (e.g. ~/.codex/config.toml) after backing them up.
@@ -44,10 +45,11 @@ validate_components() {
   done
 }
 
-DRY_RUN=0 FORCE=0 ALLOW_SYSTEM_PACKAGES=0 ONLY='' SKIP=''
+DRY_RUN=0 FORCE=0 VERIFY=0 ALLOW_SYSTEM_PACKAGES=0 ONLY='' SKIP=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
+    --verify) VERIFY=1 ;;
     --force) FORCE=1 ;;
     --allow-system-packages) ALLOW_SYSTEM_PACKAGES=1 ;;
     --only) ONLY=${2:?--only needs a value}; validate_components --only "$ONLY"; shift ;;
@@ -64,8 +66,15 @@ export DRY_RUN FORCE ALLOW_SYSTEM_PACKAGES
 
 # shellcheck source=lib/common.sh
 . "$AH_ROOT/lib/common.sh"
-[ "$EUID" -ne 0 ] || [ "$DRY_RUN" = 1 ] || die 'run setup as your regular user'
 load_env
+if [ "$VERIFY" = 1 ]; then
+  if [ "$DRY_RUN" = 1 ]; then log 'would inspect the installation'; exit 0; fi
+  # shellcheck source=lib/verify.sh
+  . "$AH_ROOT/lib/verify.sh"
+  verify
+  exit
+fi
+[ "$EUID" -ne 0 ] || [ "$DRY_RUN" = 1 ] || die 'run setup as your regular user'
 
 in_list() { case ",$2," in *",$1,"*) return 0 ;; esac; return 1; }
 

@@ -11,6 +11,7 @@
 : "${XDG_DATA_HOME:=$HOME/.local/share}"
 : "${AH_BIN_DIR:=$HOME/.local/bin}"
 : "${AH_SRC_DIR:=$HOME/dev}"
+export XDG_CONFIG_HOME XDG_DATA_HOME AH_BIN_DIR AH_SRC_DIR
 
 # Ensure tools installed by earlier components are immediately discoverable.
 for _p in "$HOME/.local/bin" "$AH_BIN_DIR" "$HOME/.cargo/bin" "$HOME/.bun/bin" "$HOME/.local/share/mise/shims" "$XDG_DATA_HOME/otherskill/bin"; do
@@ -53,7 +54,8 @@ install_env() {
   for name in HOME PATH TMPDIR TERM LANG LC_ALL CI AH_ROOT AH_BIN_DIR AH_SRC_DIR \
     XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME XDG_RUNTIME_DIR \
     DBUS_SESSION_BUS_ADDRESS COPILOT_HOME TOKIMI_HOME CLAUDE_CONFIG_DIR CODEX_HOME OPENCODE_CONFIG_DIR PI_CODING_AGENT_DIR \
-    CARGO_HOME RUSTUP_HOME MISE_CONFIG_DIR MISE_DATA_DIR MISE_CACHE_DIR \
+    OTHERSKILL_BANK_PATH OTHERSKILL_CONFIG \
+    CARGO_HOME RUSTUP_HOME MISE_CONFIG_DIR MISE_DATA_DIR MISE_CACHE_DIR GIT_TERMINAL_PROMPT TKM_TKMD_BIN \
     NPM_CONFIG_USERCONFIG npm_config_userconfig SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE NODE_EXTRA_CA_CERTS; do
     if [[ -v $name ]]; then vars+=("$name=${!name}"); fi
   done
@@ -88,7 +90,9 @@ backup() {
 # place_link SRC DEST: symlink DEST -> SRC (repo file). Backs up anything else at DEST.
 place_link() {
   local src=$1 dest=$2
+  if keep_config_directory_symlink "$dest"; then return 0; fi
   if [ -L "$dest" ] && [ "$(readlink "$dest")" = "$src" ]; then ok "linked $dest"; return 0; fi
+  if keep_config_symlink "$dest"; then return 0; fi
   run mkdir -p "$(dirname "$dest")"
   backup "$dest"
   run ln -s "$src" "$dest"
@@ -178,48 +182,75 @@ place_once() {
   warn "$dest exists and differs; wrote $dest.agent-home (merge by hand or rerun with --force)"
 }
 
-# place_otherskill_config SRC DEST [MODE]: render an OtherSkill config template
-# with place_once semantics (respects DRY_RUN, FORCE, 0600 mode, and .agent-home
-# sidecar). Strips `cloudflare` fallback entries when CLOUDFLARE_ACCOUNT_ID is
-# unset/empty, and preserves them when CLOUDFLARE_ACCOUNT_ID is set.
+# Apply credential-dependent routing settings while preserving local options.
 place_otherskill_config() {
-  local src=$1 dest=$2 mode=${3:-0600} raw tmp rc=0
-  if keep_config_directory_symlink "$dest"; then return 0; fi
-  if [ "$DRY_RUN" = 1 ]; then place_once "$src" "$dest" "$mode"; return; fi
+  local src=$1 dest=$2 mode=${3:-0600} raw tmp rc=0 account=${CLOUDFLARE_ACCOUNT_ID:-}
+  if keep_config_directory_symlink "$dest" || keep_config_symlink "$dest"; then return 0; fi
+  if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] reconcile OtherSkill routing in %s\n' "$dest"; return 0; fi
+  if [ -n "$account" ] && [[ ! "$account" =~ ^[a-fA-F0-9]{32}$ ]]; then
+    warn "CLOUDFLARE_ACCOUNT_ID must be 32 hex characters; skipping OtherSkill Cloudflare routing"
+    account=''
+  fi
   have jq || die "jq not found"
   raw=$(mktemp)
   tmp=$(mktemp)
   case "$src" in *.tmpl) render "$src" >"$raw" ;; *) cat "$src" >"$raw" ;; esac || { rm -f "$raw" "$tmp"; return 1; }
-  if [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
-    mv "$raw" "$tmp"
-  else
-    jq 'if (.fallback? | type) == "array" then .fallback |= map(select(.provider != "cloudflare")) else . end' "$raw" >"$tmp" \
+  CLOUDFLARE_ACCOUNT_ID="$account" jq --arg openrouter "${OPENROUTER_API_KEY:+yes}" \
+    --arg typesafe "${TYPESAFE_API_KEY:+yes}" '
+    if (.fallback? | type) == "array" then
+      .fallback |= map(if .provider == "cloudflare" then
+        select((env.CLOUDFLARE_ACCOUNT_ID // "") != "") | .accountId = env.CLOUDFLARE_ACCOUNT_ID else . end)
+    else . end
+    | if $openrouter == "yes" and $typesafe == "" and .provider == "typesafe" then
+        .provider = "openrouter" | .model = "inception/mercury-decide:free"
+        | .fallback |= map(select(.provider != "typesafe"))
+      else . end' "$raw" >"$tmp" || { rm -f "$raw" "$tmp"; return 1; }
+  # Existing OtherSkill settings retain their local fields. Reconcile provider
+  # options owned by the template without a sidecar on the keys-added run.
+  if [ -f "$dest" ] && [ "$FORCE" != 1 ]; then
+    jq -s --arg typesafe "${TYPESAFE_API_KEY:+yes}" '.[0] as $old | .[1] as $new | ($new * $old)
+      | if ($new | has("enabledCategories") | not) and .enabledCategories ==
+          ["backend","frontend/react","frontend/ui-ux","devops","testing","management"]
+        then del(.enabledCategories) else . end
+      | .fallback = (($old.fallback // []) | map(select(.provider != "cloudflare"))
+          | if $new.provider == "openrouter" then map(select(.provider != "typesafe")) else . end)
+        + ($new.fallback | map(select(.provider == "cloudflare")))
+      | if $old.provider == "typesafe" and $old.model == "jev-latest" and $new.provider == "openrouter"
+        then .provider = $new.provider | .model = $new.model
+        elif $old.model == "inception/mercury-decide:free" and $new.provider == "typesafe" and
+          $typesafe == "yes"
+        then .provider = $new.provider | .model = $new.model |
+          .fallback += ($new.fallback | map(select(.provider == "typesafe")))
+        else . end' "$dest" "$tmp" >"$raw" \
       || { rm -f "$raw" "$tmp"; return 1; }
-    rm -f "$raw"
+    place_file "$raw" "$dest" "$mode" || rc=$?
+  else
+    place_file "$tmp" "$dest" "$mode" || rc=$?
   fi
-  place_once "$tmp" "$dest" "$mode" || rc=$?
-  rm -f "$tmp"
+  rm -f "$raw" "$tmp"
   return "$rc"
 }
 
 # merge_json SRC DEST: add missing defaults, or apply managed values with --force.
 # Hooks from both sources survive, including hooks from other installers.
 merge_json() {
-  local src=$1 dest=$2 preserve=${3:-} tmp new
+  local src=$1 dest=$2 preserve=${3:-} precedence=${4:-$FORCE} tmp new
   if keep_config_directory_symlink "$dest" || keep_config_symlink "$dest"; then return 0; fi
   if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] merge into %s\n' "$dest"; return 0; fi
   have jq || die "jq not found"
   tmp=$(mktemp); new=$(mktemp)
   case "$src" in *.tmpl) render "$src" >"$tmp" ;; *) cat "$src" >"$tmp" ;; esac
   if [ ! -f "$dest" ]; then cp "$tmp" "$new"; else
-    jq -s --arg preserve "$preserve" --arg force "$FORCE" '
+    jq -s --arg preserve "$preserve" --arg force "$precedence" '
       .[0] as $old | .[1] as $tpl
       | (if $force == "1" then $old * $tpl else $tpl * $old end)
       | if ($old.hooks // null) != null and ($tpl.hooks // null) != null then
           .hooks = (( ($old.hooks | keys) + ($tpl.hooks | keys) | unique
                      | map({ (.): ((($old.hooks[.] // []) + ($tpl.hooks[.] // [])) | unique) }) | add ) // {})
         else . end
-      | if ($old | has($preserve)) and ($preserve != "") then .[$preserve] = $old[$preserve] else . end' "$dest" "$tmp" >"$new"
+      | if ($old | has($preserve)) and ($preserve != "") then .[$preserve] = $old[$preserve]
+        elif $preserve == "permissions" and ($old | has("permission")) then del(.permissions)
+        else . end' "$dest" "$tmp" >"$new"
   fi
   rm -f "$tmp"
   if [ -f "$dest" ] && jq -e --slurpfile a "$new" '. == $a[0]' "$dest" >/dev/null 2>&1; then rm -f "$new"; ok "unchanged $dest"; return 0; fi
@@ -229,9 +260,9 @@ merge_json() {
   ok "merged $dest"
 }
 
-# git_checkout URL DIR REF [GH_TOKEN]: check out a source. An optional token is for fetch only.
+# git_checkout URL DIR REF [GH_TOKEN [gh]]: scope private GitHub auth to fetch.
 git_checkout() {
-  local url=$1 dir=$2 ref=$3 token=${4:-}
+  local url=$1 dir=$2 ref=$3 token=${4:-} helper=${5:-}
   if [ -e "$dir/.git" ]; then
     if [ "$DRY_RUN" != 1 ]; then
       local origin status
@@ -239,6 +270,8 @@ git_checkout() {
       [ "$origin" = "$url" ] || die "$dir has a different origin; choose a clean source directory"
       status=$(install_env git -C "$dir" status --porcelain) || die "cannot inspect $dir"
       [ -z "$status" ] || die "$dir has local changes; use a clean source checkout"
+      if [[ "$ref" =~ ^[[:xdigit:]]{40}$ ]] &&
+        [ "$(install_env git -C "$dir" rev-parse HEAD 2>/dev/null)" = "${ref,,}" ]; then return 0; fi
     fi
   else
     if [ -d "$dir" ] && [ "$DRY_RUN" != 1 ]; then
@@ -250,13 +283,21 @@ git_checkout() {
     run_install git -C "$dir" remote add -- origin "$url" || return
   fi
   local -a fetch=(git -C "$dir" fetch --quiet --no-tags -- origin "$ref")
-  if [ "$DRY_RUN" = 1 ] || [ -z "$token" ]; then
+  if [ "$DRY_RUN" = 1 ] || [ -z "$token$helper" ]; then
     run_install "${fetch[@]}" || return
   else
     # Pass the credential on a private descriptor instead of a command argument.
     # shellcheck disable=SC2016
-    install_env bash -c 'IFS= read -r -d "" GH_TOKEN <&3 || exit; export GH_TOKEN; exec 3<&-; exec "$@"' \
-      _ "${fetch[@]}" 3< <(printf '%s\0' "$token") || return
+    install_env bash -c '
+      if [ "$1" = gh ]; then
+        export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.https://github.com.helper GIT_CONFIG_VALUE_0=
+        export GIT_CONFIG_KEY_1=credential.https://github.com.helper GIT_CONFIG_VALUE_1="!gh auth git-credential"
+      fi
+      shift
+      IFS= read -r -d "" GH_TOKEN <&3 || exit
+      if [ -n "$GH_TOKEN" ]; then export GH_TOKEN; fi
+      exec 3<&-
+      exec "$@"' _ "$helper" "${fetch[@]}" 3< <(printf '%s\0' "$token") || return
   fi
   run_install git -C "$dir" checkout --quiet --detach FETCH_HEAD
 }
@@ -291,25 +332,33 @@ linux_libc() {
 # install_tool NAME: install a manifest tool unless already at its pin
 # (or, for unpinned tools, present at all). Prefers the `arch` command on Arch.
 install_tool() {
-  local name=$1 pin check cmd
+  local name=$1 pin check cmd current='' present=0
   pin=$(tool_field "$name" version); check=$(tool_field "$name" check)
-  if [ "$DRY_RUN" != 1 ] && [ -z "$pin" ] && install_env bash -c "$check" >/dev/null 2>&1; then ok "$name present"; return 0; fi
-  at_pinned_version "$name" && return 0
+  if [ "$DRY_RUN" != 1 ] && [ -n "$check" ] && current=$(install_env bash -c "$check" 2>/dev/null); then
+    present=1
+    current=${current%%$'\n'*}
+    if [ -z "$pin" ] || [[ "$current" == *"$pin"* ]]; then ok "$name ${pin:+$pin }already installed"; return 0; fi
+  fi
   cmd=$(tool_field "$name" install)
   if is_arch && [ -n "$(tool_field "$name" arch)" ]; then cmd=$(tool_field "$name" arch); fi
+  local -a command=(run_sh "$cmd")
   if [ "$cmd" = builtin ]; then
     local installer="install_${name//-/_}"
     declare -F "$installer" >/dev/null || die "install_tool: $name is installed by its component"
-    log "install $name ${pin:+($pin)}"
-    "$installer"
-    return
+    command=("$installer")
   fi
   if [[ "$cmd" == sudo\ * ]] && [ "${ALLOW_SYSTEM_PACKAGES:-0}" != 1 ]; then
     [ "$DRY_RUN" = 1 ] || die "install $name manually or rerun with --allow-system-packages"
     warn "installing $name requires --allow-system-packages"
   fi
   log "install $name ${pin:+($pin)}"
-  run_sh "$cmd"
+  if ! "${command[@]}"; then
+    if [ "$present" = 1 ]; then
+      warn "$(redact "$name upgrade to ${pin:-pin} failed; keeping ${current:-installed version}")"
+    else
+      die "failed to install $name${pin:+ ($pin)}"
+    fi
+  fi
 }
 
 # systemd_user_enable UNIT: daemon-reload + enable --now, skipped when no user bus (containers).
@@ -318,9 +367,27 @@ systemd_user_enable() {
   if [ "$DRY_RUN" != 1 ] && ! install_env systemctl --user show-environment >/dev/null 2>&1; then
     warn "no systemd user session; enable $1 later with: systemctl --user enable --now $1"; return 0
   fi
+  if [ "$DRY_RUN" != 1 ] && [ "${2:-}" != restart ] &&
+    install_env systemctl --user is-enabled --quiet "$1" && install_env systemctl --user is-active --quiet "$1"; then return 0; fi
   run_install systemctl --user daemon-reload
   run_install systemctl --user enable --now "$1"
+  if [ "$DRY_RUN" != 1 ] && [ "${2:-}" = restart ]; then run_install systemctl --user restart "$1"; fi
 }
+
+integration_current() {
+  [ "$DRY_RUN" != 1 ] && [ "$FORCE" != 1 ] &&
+    [ -f "$XDG_DATA_HOME/agent-home/$1" ] && [ "$(cat "$XDG_DATA_HOME/agent-home/$1")" = "$2" ]
+}
+
+record_integration() (
+  local dest=$XDG_DATA_HOME/agent-home/$1 tmp
+  [ "$DRY_RUN" != 1 ] || return 0
+  if keep_config_directory_symlink "$dest" || keep_config_symlink "$dest"; then return 0; fi
+  tmp=$(mktemp)
+  trap 'rm -f -- "$tmp"' EXIT
+  printf '%s\n' "$2" >"$tmp"
+  place_config_file "$tmp" "$dest"
+)
 
 # Read supported .env settings without passing provider credentials to child processes.
 load_env() {
@@ -334,7 +401,7 @@ load_env() {
     [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]] && continue
     [[ "$line" == *=* ]] || die 'expected KEY=VALUE in .env'
     k=${line%%=*}
-    case " $AH_SECRET_VARS TTS_SERVER_REPO TTS_SERVER_REF RESTIC_PASSWORD_FILE RESTIC_LOCAL_REPO RESTIC_OFFSITE_REPO BACKUP_MOUNTPOINT BACKUP_PATHS_FILE BACKUP_INCLUDE_AGENT_STATE " in
+    case " $AH_SECRET_VARS TOKIMI_REPO TOKIMI_REF ORCA_AUTOMATIONS_FILE TTS_SERVER_REPO TTS_SERVER_REF RESTIC_PASSWORD_FILE RESTIC_LOCAL_REPO RESTIC_OFFSITE_REPO BACKUP_MOUNTPOINT BACKUP_PATHS_FILE BACKUP_INCLUDE_AGENT_STATE " in
       *" $k "*) ;;
       *) die 'unsupported variable in .env (see .env.example)' ;;
     esac

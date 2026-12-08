@@ -9,7 +9,7 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 
 setup() {
   env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
-    "$ROOT/setup.sh" "$@" >"$fixture/setup.log" 2>&1
+    TOKIMI_REPO=https://github.com/example/tokimi.git "$ROOT/setup.sh" "$@" >"$fixture/setup.log" 2>&1
 }
 
 reset_fixture() {
@@ -22,14 +22,16 @@ tokenimum() {
 #!/bin/bash
 if [ "$1" = --version ]; then printf 'tkm 0.1.8\n'; exit; fi
 printf '%s\n' "$*" >>"$HOME/tkm.log"
+mkdir -p "$XDG_CONFIG_HOME/systemd/user"
+printf 'ExecStart=%s\n' "$TKM_TKMD_BIN" > "$XDG_CONFIG_HOME/systemd/user/tkmd.service"
 EOF
   printf '#!/bin/bash\nexit 1\n' >"$fixture/bin/systemctl"
   printf '#!/bin/bash\nexit 99\n' >"$fixture/bin/curl"
   chmod +x "$fixture/bin/"*
 
   setup --only tokenimum || { tail -n 2 "$fixture/setup.log" >&2; fail 'setup did not use the preinstalled tkm'; }
-  grep -Fxq 'init --yes' "$fixture/home/tkm.log" || fail 'preinstalled tkm did not initialize'
-  grep -Fxq "ExecStart=\"$fixture/bin/tkmd\"" "$fixture/home/.config/systemd/user/tkmd.service" \
+  grep -Fxq 'init --yes --only agy,codex,claude,opencode --superorchestrator' "$fixture/home/tkm.log" || fail 'preinstalled tkm did not initialize'
+  grep -Fxq "ExecStart=$fixture/bin/tkmd" "$fixture/home/.config/systemd/user/tkmd.service" \
     || fail 'tokenimum service was not configured alongside the preinstalled CLI'
 }
 
@@ -43,6 +45,8 @@ mkdir -p "$4"
 cat >"$4/tkm" <<'TKM'
 #!/bin/bash
 printf '%s\n' "$*" >>"$HOME/installed-tkm.log"
+mkdir -p "$XDG_CONFIG_HOME/systemd/user"
+printf 'ExecStart=%s\n' "$TKM_TKMD_BIN" >"$XDG_CONFIG_HOME/systemd/user/tkmd.service"
 TKM
 chmod +x "$4/tkm"
 INSTALLER
@@ -54,7 +58,7 @@ EOF
   env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
     AH_BIN_DIR="$fixture/custom bin" "$ROOT/setup.sh" --only tokenimum >"$fixture/setup.log" 2>&1 \
     || fail 'setup did not install tokenimum in the selected bin directory'
-  grep -Fxq 'init --yes' "$fixture/home/installed-tkm.log" || fail 'newly installed tkm did not initialize'
+  grep -Fxq 'init --yes --only agy,codex,claude,opencode --superorchestrator' "$fixture/home/installed-tkm.log" || fail 'newly installed tkm did not initialize'
   grep -Fxq "ExecStart=\"$fixture/custom bin/tkmd\"" "$fixture/home/.config/systemd/user/tkmd.service" \
     || fail 'tokenimum service was not configured alongside the newly installed CLI'
 }
@@ -179,14 +183,16 @@ test "$XDG_RUNTIME_DIR" = "${HOME%/*}/runtime"
 for name in AWS_SECRET_ACCESS_KEY NPM_TOKEN ARBITRARY_MARKER_SECRET; do
   if [[ -v $name ]]; then printf '%s\n' "$name" >>"$HOME/orca-ambient.log"; fi
 done
+if [ "$1" = --environment ]; then shift 2; fi
 case "$1 $2" in
   'plugin list') printf '%s\n' 'vzxxbacq.colab' ;;
-  'bot tools') printf '%s\n' context7 cloudflare tts ;;
+  'bot tools') printf '%s\n' '{"result":{"own":[{"name":"context7"},{"name":"cloudflare"},{"name":"tts"}]}}' ;;
   *) exit 2 ;;
 esac
 printf '%s\n' "$1 $2" >>"$HOME/orca-probe.log"
 EOF
   chmod +x "$fixture/bin/orca"
+  ln -s orca "$fixture/bin/orca-ide"
   env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
     XDG_RUNTIME_DIR="$fixture/runtime" AWS_SECRET_ACCESS_KEY=fixture-ambient-value \
     NPM_TOKEN=fixture-ambient-value ARBITRARY_MARKER_SECRET=fixture-ambient-value \
@@ -218,7 +224,7 @@ tokimi_copilot() {
   mkdir -p "$fixture/home/dev/tokimi/.git"
   cat >"$fixture/bin/git" <<'EOF'
 #!/bin/bash
-if [ "$3" = config ]; then printf 'https://github.com/datamonsterr/tokimi.git\n'; fi
+if [ "$3" = config ]; then printf 'https://github.com/example/tokimi.git\n'; fi
 EOF
   cat >"$fixture/bin/node" <<'EOF'
 #!/bin/bash
@@ -268,7 +274,7 @@ tokimi_selective_targets() {
   ln -s "$fixture/plugin-target" "$fixture/opencode/plugins/tokimi/tokimi-hooks"
   cat >"$fixture/bin/git" <<'EOF'
 #!/bin/bash
-if [ "$3" = config ]; then printf 'https://github.com/datamonsterr/tokimi.git\n'; fi
+if [ "$3" = config ]; then printf 'https://github.com/example/tokimi.git\n'; fi
 EOF
   cat >"$fixture/bin/node" <<'EOF'
 #!/bin/bash
@@ -286,7 +292,7 @@ printf 'unexpected\n' >"$HOME/claude.log"
 EOF
   chmod +x "$fixture/bin/"*
   env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
-    CLAUDE_CONFIG_DIR="$fixture/claude" OPENCODE_CONFIG_DIR="$fixture/home/../opencode" \
+    TOKIMI_REPO=https://github.com/example/tokimi.git CLAUDE_CONFIG_DIR="$fixture/claude" OPENCODE_CONFIG_DIR="$fixture/home/../opencode" \
     "$ROOT/setup.sh" --only tokimi >"$fixture/setup.log" 2>&1 \
     || fail 'Tokimi did not skip the linked harness destinations independently'
   [ -f "$fixture/home/copilot.log" ] || fail 'linked harnesses blocked the safe Copilot setup'
@@ -296,7 +302,8 @@ EOF
 
 installer_environment() {
   local tool
-  mkdir -p "$fixture/home/dev/so/.git"
+  mkdir -p "$fixture/home/dev/so/.git" "$fixture/home/dev/so/integrations/orca/skills/so-orca"
+  printf 'fixture\n' > "$fixture/home/dev/so/integrations/orca/skills/so-orca/SKILL.md"
   cat >"$fixture/bin/git" <<'EOF'
 #!/bin/bash
 case "$3" in
@@ -423,16 +430,16 @@ active_claude_config() {
 active_opencode_config() {
   local active="$fixture/home/.config/opencode/opencode.json"
   mkdir -p "$(dirname "$active")"
-  printf '{"model":"fixture/user-model","mcp":{"context7":{"enabled":false}}}\n' >"$active"
-  setup --only configs || fail 'active OpenCode config fixture failed to run'
-  jq -e '.model == "fixture/user-model" and .mcp.context7.enabled == false' "$active" >/dev/null \
+  printf '{"model":"fixture/user-model","agents":{"explorer":{"model":"fixture/agent-model"}},"mcp":{"context7":{"type":"remote","enabled":false}}}\n' >"$active"
+  setup --only configs,mcp || fail 'active OpenCode config fixture failed to run'
+  jq -e '.model == "fixture/user-model" and .agents.explorer.model == "fixture/agent-model" and .mcp.servers.context7.disabled == true and (.mcp | has("context7") | not)' "$active" >/dev/null \
     || fail 'default setup changed the active OpenCode model or user MCP value'
-  jq -e '.mcp.context7.type == "remote" and has("permission")' "$active" >/dev/null \
+  jq -e '.agents.explorer.description != null and .permissions[0].effect == "ask"' "$active" >/dev/null \
     || fail 'default setup omitted missing nested OpenCode defaults'
 
   setup --only configs --force || fail 'forced OpenCode setup failed'
   jq -e --slurpfile defaults "$ROOT/config/opencode/opencode.json" \
-    '.model == $defaults[0].model and .mcp.context7.enabled == true' "$active" >/dev/null \
+    '.model == $defaults[0].model and .agents.explorer.model == $defaults[0].agents.explorer.model' "$active" >/dev/null \
     || fail 'forced setup did not apply managed OpenCode values'
 }
 
@@ -458,6 +465,10 @@ subprocess_environment() {
   esac
   mkdir -p "$fixture/home/dev/$component/.git" "$fixture/home/.local/bin" "$fixture/runtime"
   jq -r '.tools[] | select(.name == "so") | .version' "$ROOT/manifest/tools.json" >"$fixture/home/so-revision"
+  if [ "$component" = so ]; then
+    mkdir -p "$fixture/home/dev/so/integrations/orca/skills/so-orca"
+    printf 'fixture\n' > "$fixture/home/dev/so/integrations/orca/skills/so-orca/SKILL.md"
+  fi
   cat >"$fixture/bin/process-fixture" <<'EOF'
 #!/bin/bash
 set -eu
@@ -477,7 +488,9 @@ EOF
 set -eu
 process-fixture "git-$3"
 case "$3" in
-  config) printf 'https://github.com/datamonsterr/%s.git\n' "${2##*/}" ;;
+  config)
+    if [ "${2##*/}" = tokimi ]; then printf '%s\n' 'https://github.com/example/tokimi.git'
+    else printf '%s\n' 'https://github.com/datamonsterr/so.git'; fi ;;
   rev-parse) cat "$HOME/so-revision" ;;
   status|fetch|checkout) ;;
   *) exit 1 ;;
@@ -497,7 +510,7 @@ EOF
     XDG_RUNTIME_DIR="$fixture/runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$fixture/runtime/bus" \
     AWS_SECRET_ACCESS_KEY=fixture-ambient-value NPM_TOKEN=fixture-ambient-value \
     ARBITRARY_MARKER_SECRET=fixture-ambient-value GH_TOKEN=fixture-token-input \
-    "$ROOT/setup.sh" --only "$component" >"$fixture/setup.log" 2>&1 \
+    TOKIMI_REPO=https://github.com/example/tokimi.git "$ROOT/setup.sh" --only "$component" >"$fixture/setup.log" 2>&1 \
     || fail 'the subprocess fixture failed to complete'
   grep -Eq "^$tool(-.*)?$" "$fixture/home/processes.log" || fail "setup did not execute $tool"
   if [ -f "$fixture/home/ambient.log" ] && grep -Eq "^$tool(-.*)?$" "$fixture/home/ambient.log"; then

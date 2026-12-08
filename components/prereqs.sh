@@ -13,9 +13,9 @@ install_node() (
       run_sh 'curl -fsSL https://mise.run | sh && "$HOME/.local/bin/mise" use -g node@24.23.0'
       return ;;
   esac
-  if [ "$DRY_RUN" != 1 ]; then tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT; fi
-  download_verified "https://github.com/jdx/mise/releases/download/v2026.12.4/mise-v2026.12.4-$platform" "$tmp/mise" "$digest" || die 'cannot download or verify mise'
-  run install -Dm755 "$tmp/mise" "$AH_BIN_DIR/mise"
+  if [ "$DRY_RUN" != 1 ]; then tmp=$(mktemp -d) || return; trap 'rm -rf -- "$tmp"' EXIT; fi
+  download_verified "https://github.com/jdx/mise/releases/download/v2026.12.4/mise-v2026.12.4-$platform" "$tmp/mise" "$digest" || { warn 'cannot download or verify mise'; return 1; }
+  run install -Dm755 "$tmp/mise" "$AH_BIN_DIR/mise" || return
   run_install "$AH_BIN_DIR/mise" use -g node@24.23.0
 )
 
@@ -28,14 +28,21 @@ install_cargo() (
     aarch64:musl) target=aarch64-unknown-linux-musl; digest=88761caacddb92cd79b0b1f939f3990ba1997d701a38b3e8dd6746a562f2a759 ;;
     *) run_sh "curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --no-modify-path"; return ;;
   esac
-  if [ "$DRY_RUN" != 1 ]; then tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT; fi
-  download_verified "https://static.rust-lang.org/rustup/archive/1.29.0/$target/rustup-init" "$tmp/rustup-init" "$digest" || die 'cannot download or verify rustup'
-  run chmod 0700 "$tmp/rustup-init"
+  if [ "$DRY_RUN" != 1 ]; then tmp=$(mktemp -d) || return; trap 'rm -rf -- "$tmp"' EXIT; fi
+  download_verified "https://static.rust-lang.org/rustup/archive/1.29.0/$target/rustup-init" "$tmp/rustup-init" "$digest" || { warn 'cannot download or verify rustup'; return 1; }
+  run chmod 0700 "$tmp/rustup-init" || return
   run_install "$tmp/rustup-init" -y --no-modify-path
 )
 
 main() {
   is_arch || have apt-get || warn "neither pacman nor apt-get found; install prerequisites by hand"
+  # jq reads the installer manifest, so it needs to be bootstrapped directly.
+  if ! have jq; then
+    [ "$DRY_RUN" != 1 ] || die "install jq to preview the installer manifest"
+    [ "$ALLOW_SYSTEM_PACKAGES" = 1 ] || die 'install jq manually or rerun with --allow-system-packages'
+    if is_arch; then run_install sudo pacman -S --needed --noconfirm jq
+    else run_install sudo apt-get install -y jq; fi
+  fi
   install_component_tools prereqs
   case ":$PATH:" in *":$AH_BIN_DIR:"*) ;; *) warn "$AH_BIN_DIR is not on PATH; add it in your shell rc" ;; esac
 }

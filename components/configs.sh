@@ -9,17 +9,19 @@ main() {
   place_once "$c/claude/keybindings.json" "$HOME/.claude/keybindings.json"
   merge_markdown "$c/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
   # Codex
-  place_once "$c/codex/config.toml.tmpl" "$HOME/.codex/config.toml"
-  # OpenCode (provider keys use OpenCode's own {env:VAR} syntax, resolved at runtime)
-  merge_json "$c/opencode/opencode.json" "$XDG_CONFIG_HOME/opencode/opencode.json" permission
-  merge_json "$c/opencode/cli.json" "$XDG_CONFIG_HOME/opencode/cli.json"
+  place_once "$c/codex/config.toml.tmpl" "${CODEX_HOME:-$HOME/.codex}/config.toml" 0600
+  local opencode=${OPENCODE_CONFIG_DIR:-$XDG_CONFIG_HOME/opencode}
+  merge_json "$c/opencode/opencode.json" "$opencode/opencode.json" permissions
+  merge_json "$c/opencode/cli.json" "$opencode/cli.json"
   local f
   for f in "$c"/opencode/agents/*.md "$c"/opencode/commands/*.md; do
-    place_once "$f" "$XDG_CONFIG_HOME/opencode/$(basename "$(dirname "$f")")/$(basename "$f")"
+    place_once "$f" "$opencode/$(basename "$(dirname "$f")")/$(basename "$f")"
+  done
+  for f in "$c"/opencode/plugins/agent-home/*; do
+    place_config_file "$f" "$opencode/plugins/agent-home/${f##*/}"
   done
   # Antigravity CLI (agy)
   merge_json "$c/agy/settings.json.tmpl" "$HOME/.gemini/antigravity-cli/settings.json"
-  merge_json "$c/agy/mcp_config.json.tmpl" "$HOME/.gemini/config/mcp_config.json"
   merge_markdown "$c/agy/GEMINI.md" "$HOME/.gemini/GEMINI.md"
 }
 

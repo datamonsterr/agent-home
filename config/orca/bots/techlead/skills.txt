@@ -1,7 +1,7 @@
 architect
 architecture-decision-records
-colab-gpu
 dispatching-parallel-agents
+gpu-cv-research
 grill-with-docs
 mvp-techstack
 orca-artifacts

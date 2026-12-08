@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+AH_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+DRY_RUN=0
+# shellcheck source=lib/common.sh
+. "$AH_ROOT/lib/common.sh"
+# shellcheck source=components/skills.sh
+. "$AH_ROOT/components/skills.sh"
+
+only='' check=0 bank=${OTHERSKILL_BANK_PATH:-$XDG_DATA_HOME/otherskill/bank}
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --dry-run) DRY_RUN=1 ;;
+    --check) check=1 ;;
+    --only)
+      [[ ${2:-} =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "--only needs a skill name"
+      only=$2
+      shift ;;
+    --bank-dir)
+      [[ -n ${2:-} && $2 != --* ]] || die "--bank-dir needs a path"
+      bank=$2
+      shift ;;
+    -h|--help)
+      echo "Usage: bin/skills-sync [--dry-run | --check] [--only name] [--bank-dir path]"
+      exit 0 ;;
+    *) die "unknown option: $1" ;;
+  esac
+  shift
+done
+[ "$DRY_RUN$check" != 11 ] || die "--dry-run and --check are mutually exclusive"
+bank=$(realpath -ms -- "$bank")
+
+manifest=$AH_ROOT/skills/manifest.json
+rows=$(jq -ce --arg only "$only" '
+  [.skills[] | select(.action == "vendor" and ($only == "" or .name == $only))]
+  | if length > 0 then .[] else empty end
+' "$manifest") || die "could not select vendor skills${only:+ for $only}"
+
+# Ignore generated provenance and .git, which OtherSkill excludes when copying.
+tree_hash() {
+  LC_ALL=C tar --sort=name --format=gnu --mtime=@0 --mode=755 --owner=0 --group=0 \
+    --numeric-owner --hard-dereference --exclude='./.otherskill.json' --exclude=.git \
+    -cf - -C "$1" . | sha256sum
+}
+
+bank_matches() {
+  local copy hash
+  for copy in "$bank/$1/$2"--*/; do
+    [[ ! -L ${copy%/} && -f "$copy/SKILL.md" ]] || continue
+    hash=$(tree_hash "$copy") || continue
+    [ "$hash" != "$3" ] || return 0
+  done
+  return 1
+}
+
+config=''
+trap 'if [ -n "$config" ]; then rm -f -- "$config"; fi' EXIT
+failed=0
+ok_count=0
+miss_count=0
+if [ "$DRY_RUN" = 1 ]; then log "bank: $(redact "$bank")"; fi
+while IFS= read -r row; do
+  name=$(jq -r .name <<<"$row")
+  src=$AH_ROOT/$(jq -r .path <<<"$row")
+  [ "$src" = "$AH_ROOT/skills/bank/$name" ] && [ -f "$src/SKILL.md" ] ||
+    die "invalid vendor path for $name"
+  hash=$(tree_hash "$src")
+  categories=$(jq -er '.categories[]' <<<"$row") || die "no bank categories for $name"
+  add_args=()
+  while IFS= read -r category; do
+    if bank_matches "$category" "$name" "$hash"; then
+      if [ "$check" = 1 ]; then
+        ok "$category/$name matches"
+        ok_count=$((ok_count + 1))
+      fi
+    elif [ "$check" = 1 ]; then
+      warn "$category/$name missing or drifted"
+      miss_count=$((miss_count + 1))
+      failed=1
+    else
+      add_args+=(--category "$category")
+    fi
+  done <<<"$categories"
+  [ "${#add_args[@]}" -ne 0 ] || continue
+  if [ "$DRY_RUN" = 0 ]; then
+    if [ -z "$config" ]; then
+      # A disposable config directs the CLI to the same bank used by the check.
+      config=$(mktemp)
+      jq --arg bank "$bank" '
+        {bankPath: $bank, inheritGlobal: false,
+         categories: ([.skills[] | select(.action == "vendor") | .categories[]]
+                      | unique | map({id: ., description: .}))}
+      ' "$manifest" >"$config"
+    fi
+    add_args+=(--config "$config")
+  fi
+  skills_add "$src" "${add_args[@]}"
+done <<<"$rows"
+if [ "$check" = 1 ]; then log "$ok_count ok, $miss_count missing/drifted"; fi
+exit "$failed"

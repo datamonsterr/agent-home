@@ -9,10 +9,10 @@ install_uv() (
     aarch64:musl) target=aarch64-unknown-linux-musl; digest=f6eab0649a3544e687ef5ecacac27130054fbbb53251f9bc97302bd10cd95fbe ;;
     *) run_sh 'curl -fsSL https://astral.sh/uv/0.13.13/install.sh | sh'; return ;;
   esac
-  if [ "$DRY_RUN" != 1 ]; then tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT; fi
-  download_verified "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-$target.tar.gz" "$tmp/uv.tar.gz" "$digest" || die 'cannot download or verify uv'
-  run tar -xzf "$tmp/uv.tar.gz" -C "$tmp" --strip-components=1 "uv-$target/uv" "uv-$target/uvx"
-  run mkdir -p "$AH_BIN_DIR"
+  if [ "$DRY_RUN" != 1 ]; then tmp=$(mktemp -d) || return; trap 'rm -rf -- "$tmp"' EXIT; fi
+  download_verified "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-$target.tar.gz" "$tmp/uv.tar.gz" "$digest" || { warn 'cannot download or verify uv'; return 1; }
+  run tar -xzf "$tmp/uv.tar.gz" -C "$tmp" --strip-components=1 "uv-$target/uv" "uv-$target/uvx" || return
+  run mkdir -p "$AH_BIN_DIR" || return
   run install -m 0755 "$tmp/uv" "$tmp/uvx" "$AH_BIN_DIR/"
 )
 
@@ -22,11 +22,11 @@ install_gitleaks() (
   case "$version:$(uname -m)" in
     8.30.1:x86_64) arch=x64; digest=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb ;;
     8.30.1:aarch64) arch=arm64; digest=e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080 ;;
-    *) die "no verified Gitleaks $version download for this architecture" ;;
+    *) warn "no verified Gitleaks $version download for this architecture"; return 1 ;;
   esac
-  if [ "$DRY_RUN" != 1 ]; then tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT; fi
-  download_verified "https://github.com/gitleaks/gitleaks/releases/download/v$version/gitleaks_${version}_linux_$arch.tar.gz" "$tmp/gitleaks.tar.gz" "$digest" || die 'cannot download or verify Gitleaks'
-  run tar -xzf "$tmp/gitleaks.tar.gz" -C "$tmp" gitleaks
+  if [ "$DRY_RUN" != 1 ]; then tmp=$(mktemp -d) || return; trap 'rm -rf -- "$tmp"' EXIT; fi
+  download_verified "https://github.com/gitleaks/gitleaks/releases/download/v$version/gitleaks_${version}_linux_$arch.tar.gz" "$tmp/gitleaks.tar.gz" "$digest" || { warn 'cannot download or verify Gitleaks'; return 1; }
+  run tar -xzf "$tmp/gitleaks.tar.gz" -C "$tmp" gitleaks || return
   run install -Dm755 "$tmp/gitleaks" "$AH_BIN_DIR/gitleaks"
 )
 

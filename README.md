@@ -20,6 +20,7 @@ Run setup as your regular user. It writes to your home directory and uses upstre
 ```sh
 ./setup.sh --only prereqs,agents
 ./setup.sh --skip tokimi
+./setup.sh --verify
 ```
 
 Add `--allow-system-packages` if setup needs to use sudo for distro packages. Otherwise install those packages yourself. Add `~/.local/bin` to your shell's PATH if needed.
@@ -37,11 +38,14 @@ Setup adds missing managed settings while keeping existing user values. For file
 - Sign in with `claude`, `codex login`, `agy`, or `opencode auth login` for the CLIs you use. Use `so account list` and `so account login <name>` for SO accounts.
 - Start `orca-ide` and sign in. Create bot folders in Orca before running `./setup.sh --only orca-bots`. See the [Orca guide](docs/orca.md) for bots, automations, and project hooks.
 - Run `./setup.sh --only orca-colab` to add the Colab extension after installing Orca. Approve its fingerprint in Orca if prompted.
-- tokimi requires access to a private repo. Keep `--skip tokimi` if you lack access. `--only tokimi` updates detected harnesses and installs Tokimi's hook for Copilot CLI on first use. Setup skips a harness if a Tokimi write destination uses a symlink unless you pass `--force`. The separate GPU TTS service (`--only tts`) requires a compatible `TTS_SERVER_REPO` and a GPU. Use `TTS_SERVER_REF` to select a specific source revision.
+- Set `TOKIMI_REPO` to a Git URL you can access to enable Tokimi. Setup uses the manifest pin unless you specify a full commit SHA in `TOKIMI_REF`. It installs Copilot hooks on first use and skips harnesses with linked write destinations unless you pass `--force`.
+- `--only tts` requires a compatible `TTS_SERVER_REPO` and a GPU. Use `TTS_SERVER_REF` to select a specific source revision.
 - Install OtherSkill before running `--only skills`. The [skill catalog](skills/manifest.json) distinguishes bundled skills from upstream skills fetched at pinned revisions. Remotion's skill is fetched under its upstream terms.
 - `--only backup` installs a restic timer. Set `RESTIC_PASSWORD_FILE` and `RESTIC_LOCAL_REPO`, and initialize the repository with `restic init`. Use `BACKUP_PATHS_FILE` for a list of absolute paths to include. Set `BACKUP_INCLUDE_AGENT_STATE=1` to also include harness homes, which may contain credentials and chats. Choose a scope before enabling the timer, including on upgrades. For an offsite copy, configure rclone and set `RESTIC_OFFSITE_REPO`.
 
 The [MCP manifest](manifest/mcp.json) shows which harnesses use each service. For Claude's Context7 or OpenRouter MCP server, set the matching key in the environment that launches Claude. Setup registers a reference to the variable. To migrate an existing user-scoped entry, remove it with `claude mcp remove <name> --scope user` and rerun `./setup.sh --only mcp`.
+
+`bin/skills-sync` restores vendored skills to the OtherSkill bank. Use `--dry-run` to preview, `--check` to report drift, `--only <name>` to select one skill, or `--bank-dir <path>` to choose the bank.
 
 ## Checks
 

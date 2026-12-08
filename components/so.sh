@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# SO (datamonsterr/so): built from the pinned commit, web UI embedded, so.service user unit.
+# SO: built from the pinned commit, web UI embedded, so.service user unit.
 main() {
   local dir=$AH_SRC_DIR/so rev
   rev=$(tool_field so version)
@@ -16,7 +16,13 @@ main() {
   # Secrets the router reads (key_file paths in config.toml).
   write_secret_env "$XDG_CONFIG_HOME/typesafe/typesafe.env" TYPESAFE_API_KEY
   write_secret_env "$XDG_CONFIG_HOME/so/openrouter.env" OPENROUTER_API_KEY
-  write_secret_env "$XDG_CONFIG_HOME/so/supervisor.env" OPENROUTER_API_KEY
+  local env_file=$XDG_CONFIG_HOME/so/supervisor.env reload=''
+  if [ -n "${OPENROUTER_API_KEY:-}" ] &&
+    ! keep_config_directory_symlink "$env_file" && ! keep_config_symlink "$env_file" &&
+    { [ ! -f "$env_file" ] || [ "$(cat "$env_file")" != "OPENROUTER_API_KEY=$OPENROUTER_API_KEY" ]; }; then
+    reload=restart
+  fi
+  write_secret_env "$env_file" OPENROUTER_API_KEY
   place_once "$AH_ROOT/config/so/config.toml.tmpl" "$XDG_CONFIG_HOME/so/config.toml"
   local f
   for f in "$AH_ROOT"/config/so/agents/*/AGENT.md; do
@@ -25,8 +31,13 @@ main() {
   for f in "$AH_ROOT"/config/so/accounts/*.toml; do
     place_once "$f" "$XDG_CONFIG_HOME/so/accounts/$(basename "$f")"
   done
+  local shared=$HOME/.agents/skills
+  place_config_file "$dir/integrations/orca/skills/so-orca/SKILL.md" "$shared/so-orca/SKILL.md"
   place_config_file "$AH_ROOT/systemd/so.service.tmpl" "$XDG_CONFIG_HOME/systemd/user/so.service"
-  run_install "$AH_BIN_DIR/so" install --yes
-  systemd_user_enable so.service
+  if ! integration_current so "$rev" || ! grep -q '\[mcp_servers.so\]' "${CODEX_HOME:-$HOME/.codex}/config.toml"; then
+    run_install "$AH_BIN_DIR/so" install --yes
+    record_integration so "$rev"
+  fi
+  systemd_user_enable so.service "$reload"
   warn "sign in SO accounts: so account login <name> (see so account list)"
 }

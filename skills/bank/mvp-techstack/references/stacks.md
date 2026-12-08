@@ -1,18 +1,27 @@
 # MVP Tech Stack — Reference Templates
 
-Minimal, copy-ready starting templates for `mvp-techstack`. Always verify current major versions via `pnpm view <pkg> version` or Context7 before pinning.
+Minimal starting recipes for `mvp-techstack`. Check official release notes and package docs before pinning. Keep the `mise.toml` pnpm pin and `packageManager` in sync.
+
+## 0. Version and compatibility flags
+
+- **Bun 1.3.14** is an old host pin. The example uses the verified 1.4.5 security release. Pre-provision a current patched Bun before workers start. [Bun release notes](https://bun.com/blog/bun-v1.4.5)
+- **Node 22 and pnpm 11.5.0** are older host baselines. Node 22 remains supported in Maintenance LTS, while pnpm 12 is the current major. Check project engines and agree on upgrades before changing the pins. [Node.js releases](https://nodejs.org/en/about/previous-releases) · [pnpm installation](https://pnpm.io/installation)
+- **NativeWind v4** remains the stable mobile choice and uses Tailwind CSS 3. Keep Tailwind CSS 4 in the web app. NativeWind v5 with Tailwind 4 is prerelease. [NativeWind v5 status](https://www.nativewind.dev/v5)
+- **Manual Expo Metro workspace watching** is legacy for SDK 52+ with `expo/metro-config`. Add overrides only for a reproduced project need. [Expo monorepos](https://docs.expo.dev/guides/monorepos/)
+- **Next.js and Prisma on Workers** now have official deployment paths. Keep Vite and Drizzle as defaults for this scaffold. [Cloudflare Next.js](https://developers.cloudflare.com/workers/framework-guides/web-apps/nextjs/) · [Prisma on Cloudflare Workers](https://docs.prisma.io/docs/orm/prisma-client/deployment/edge/deploy-to-cloudflare)
+- **KV-backed sessions and rate limits** require tolerance for eventual consistency. Use Durable Objects for strict coordination and state. [How Workers KV works](https://developers.cloudflare.com/kv/concepts/how-kv-works/)
 
 ---
 
 ## 1. Root Monorepo Files
 
 ### `mise.toml`
-Pin only pre-installed major/standard versions + memory cap. Keep scripts in `package.json` (no duplicate `[tasks]` for TS-only repos).
+Provision the selected pins before creating worktrees. Keep scripts in `package.json` for TS-only repos and use mise tasks only for polyglot orchestration.
 ```toml
 [tools]
 node = "22"
-pnpm = "11"
-bun = "1.3.14"
+pnpm = "11.5.0"
+bun = "1.4.5"
 
 [env]
 NODE_OPTIONS = "--max-old-space-size=1024"
@@ -23,7 +32,11 @@ NODE_OPTIONS = "--max-old-space-size=1024"
 packages:
   - "apps/*"
   - "packages/*"
+allowBuilds:
+  lefthook: false
 ```
+
+For a flat CLI repo keep `allowBuilds` and omit `packages`. Hooks are installed explicitly, so Lefthook's package install script can stay disabled. Review any other dependency build scripts before adding them to `allowBuilds`.
 
 ### Root `package.json`
 ```json
@@ -36,16 +49,21 @@ packages:
     "lint": "biome check .",
     "format": "biome format --write .",
     "typecheck": "pnpm -r typecheck",
-    "check": "pnpm lint && pnpm typecheck",
-    "test": "NODE_OPTIONS=--max-old-space-size=1024 bun test",
+    "check": "node scripts/ci/check-docs.mjs && pnpm lint && pnpm typecheck && pnpm test",
+    "test": "bun test",
     "build": "pnpm -r build"
   },
   "devDependencies": {
     "@biomejs/biome": "latest",
+    "@commitlint/cli": "latest",
+    "@commitlint/config-conventional": "latest",
+    "lefthook": "latest",
     "typescript": "latest"
   }
 }
 ```
+
+For a flat CLI repo use `tsc --noEmit` for `typecheck` and the CLI build script below. In workspaces, each enabled package needs its own `typecheck` script. If mobile component tests use Jest, keep them outside Bun's test discovery and include the single-worker Jest command in the root `test` script. Commit the resolved lockfile. Format the scaffold once with `pnpm format`.
 
 ### `tsconfig.base.json`
 ```json
@@ -69,10 +87,10 @@ packages:
 ### `biome.json`
 ```json
 {
-  "$schema": "https://biomejs.dev/schemas/2.0.0/schema.json",
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2 },
-  "linter": { "enabled": true, "rules": { "recommended": true } },
+  "linter": { "enabled": true },
   "files": { "ignoreUnknown": true }
 }
 ```
@@ -148,9 +166,9 @@ describe("GET /api/health", () => {
   ```
 - Core packages:
   - `expo-router`, `react-native-safe-area-context`, `react-native-screens`, `expo-linking`, `expo-constants`, `expo-status-bar`
-  - `nativewind`, `tailwindcss` (Tailwind styling shared mentally with `apps/web`)
+  - NativeWind v4 with Tailwind CSS 3 in `apps/mobile`, independent of Tailwind CSS 4 in `apps/web`.
   - `@tanstack/react-query`, `expo-secure-store` (auth token storage)
-  - Consume `@<project>/shared` via workspace dependency (`"workspace:*"`) and configure `metro.config.js` to watch the monorepo root `packages/shared`.
+  - Consume `@<project>/shared` via workspace dependency (`"workspace:*"`) and use Expo's default Metro monorepo configuration on SDK 52+.
 - Build & preview:
   - Add `eas.json` with `development`, `preview` (internal APK / ad-hoc), and `production` profiles.
 - Testing guardrail:
@@ -187,22 +205,21 @@ describe("GET /api/health", () => {
 
 ---
 
-## 7. `.github/workflows/ci.yml`
+## 7. Day-0 setup
 
-```yaml
-name: CI
-on:
-  pull_request:
-  push:
-    branches: [main]
+| Template | Destination |
+|---|---|
+| `lefthook.yml` | `lefthook.yml` |
+| `commitlint.config.mjs` | `commitlint.config.mjs` |
+| `commitlint.sh` | `.lefthook/commit-msg/commitlint.sh` |
+| `ci.yml` | `.github/workflows/ci.yml` |
+| `check-docs.mjs` | `scripts/ci/check-docs.mjs` |
+| `mistakes.tsv` | `mistakes.tsv` |
 
-jobs:
-  check-and-test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v2
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-      - run: pnpm test
-```
+Initialize `main`, add `README.md`, and run `chmod +x .lefthook/commit-msg/commitlint.sh` before staging. Install dependencies and run `pnpm exec lefthook install`. Ensure Git hooks can find the mise toolchain on `PATH`. For a new authorized remote, seed `main` with a minimal README commit, put the scaffold on a change branch, push it, and open a draft with `gh pr create --draft`. Mark ready after `ci-ok` and review. Enable `ci-ok` as a required check on the protected branch when available. The workflow intentionally targets PRs in private repos.
+
+`pnpm check` is the pre-push and CI entry point. The workflow checks docs before restoring tools and dependencies. README and `docs/**/*.md` changes keep `ci-ok` active but skip the code job when those files are documentation only. Narrow the exclusions if code/builds consume those files. For projects that need build, integration, or E2E jobs, make them depend on `check` and include their results in `ci-ok`.
+
+The docs gate permits standard root docs and specs/runbooks under `docs/specs/` or `docs/runbooks/`. Use inline relative Markdown links from `README.md` or a reachable doc. Each spec/runbook needs `## Verification` with a fenced shell command or a repository link to a test or CI script. CI fails on stray Markdown/MDX, broken local links, missing verification, and orphaned specs/runbooks.
+
+The CI baseline uses a required status, explicit dependencies, and caching. The checker and verification conventions draw from [Cursor plugins and pstack](https://github.com/cursor/plugins), [noodle](https://github.com/poteto/noodle), [brainmaxxing](https://github.com/poteto/brainmaxxing), and [verification-skill-example](https://github.com/poteto/verification-skill-example). Action pins checked against [checkout](https://github.com/actions/checkout/releases), [paths-filter](https://github.com/dorny/paths-filter), [mise-action](https://github.com/jdx/mise-action), and [cache](https://github.com/actions/cache).

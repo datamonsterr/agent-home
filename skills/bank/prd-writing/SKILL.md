@@ -53,7 +53,7 @@ Owner's style: vertical **columns** per actor/system with a light-orange header 
 ```
 
 - Example system lanes: Khách (User App) · Partner App · Triage Agent · Rule / Detection Engine · Admin Portal (Ops); include only lanes the flow uses, in that order.
-- Arrows (po-mentor `flow-diagram` skill): head lands mid-face toward the source (`out`/`in` face letters), one arrow per link, no shared trunks, no crossings, ≤ 2 bends, ≤ 8 steps and ≤ 1 diamond per diagram — split by VH job when over. The renderer prints WARN for crossings, lines through boxes, budgets.
+- Arrows (see the `flow-diagram` skill if installed): head lands mid-face toward the source (`out`/`in` face letters), one arrow per link, no shared trunks, no crossings, ≤ 2 bends, ≤ 8 steps and ≤ 1 diamond per diagram — split by VH job when over. The renderer prints WARN for crossings, lines through boxes, budgets.
 - Keep titles ≤ ~24 characters at laneWidth 210 so they fit on one line; decision text ≤ 2 lines.
 - Before finishing: open every PNG (Read) and trace every arrow tail → head.
 
