@@ -1,0 +1,87 @@
+---
+name: CI
+
+'on':
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    if: github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.paths.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: node scripts/ci/check-docs.mjs
+      # Keep path filtering inside the workflow so ci-ok runs on docs-only PRs.
+      - uses: dorny/paths-filter@v4
+        id: paths
+        with:
+          predicate-quantifier: every
+          filters: |
+            code:
+              - '**'
+              - '!README.md'
+              - '!docs/**/*.md'
+
+  check:
+    needs: docs
+    if: needs.docs.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v4
+        with:
+          cache: true
+      - name: Locate pnpm store
+        id: store
+        run: |
+          store=$(pnpm store path)
+          printf 'path=%s\n' "$store" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ${{ steps.store.outputs.path }}
+          key: >-
+            pnpm-${{ runner.os }}-${{ runner.arch }}-${{
+            hashFiles('mise.toml', 'pnpm-lock.yaml') }}
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+
+  ci-ok:
+    needs: [docs, check]
+    if: always() && github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require docs and applicable code checks
+        env:
+          DOCS: ${{ needs.docs.result }}
+          CODE: ${{ needs.docs.outputs.code }}
+          CHECK: ${{ needs.check.result }}
+        run: |
+          if [ "$DOCS" = success ] && {
+            { [ "$CODE" = true ] && [ "$CHECK" = success ]; } ||
+              { [ "$CODE" = false ] && [ "$CHECK" = skipped ]; }
+          }; then
+            exit 0
+          fi
+          printf 'CI failed (docs=%s code=%s check=%s)\n' \
+            "$DOCS" "$CODE" "$CHECK" >&2
+          exit 1

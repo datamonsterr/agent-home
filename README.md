@@ -4,7 +4,7 @@ One repository to reproduce a complete multi-agent Linux coding workstation from
 
 `agent-home` is intentionally separate from `~/dotfiles`: dotfiles own shell, editor, terminal, and SSH; `agent-home` owns everything coding-agent related.
 
-> **Safe by design:** Zero secrets, OAuth tokens, emails, Tailscale IPs, or chat histories live in this repo. Config templates use `${ENV_VAR}` placeholders populated at setup time from a gitignored `.env` file, and every commit and CI run is scanned with [gitleaks](https://github.com/gitleaks/gitleaks).
+> Config templates use placeholders populated at setup time from a gitignored `.env` file. CI scans for secrets with [gitleaks](https://github.com/gitleaks/gitleaks) and checks the tree for private identifiers.
 
 ---
 
@@ -13,10 +13,10 @@ One repository to reproduce a complete multi-agent Linux coding workstation from
 | Component | What it does | Repo / Docs |
 | --- | --- | --- |
 | **Orca IDE** | Multi-agent desktop/server workspace manager: worktrees, coordinator bots, Items, automations, and embedded browser QA. | [stablyai/orca](https://github.com/stablyai/orca) |
-| **SO** | Multi-harness, multi-account subagent orchestrator (MCP server + supervisor daemon + web UI). Routes tasks via Clef complexity scoring across accounts with headroom tracking and worktree isolation. | [datamonsterr/so](https://github.com/datamonsterr/so) |
-| **OtherSkill** | Categorized skill bank with automatic per-prompt skill selection across Claude Code, Codex, Antigravity, and OpenCode. | [datamonsterr/other-skill](https://github.com/datamonsterr/other-skill) |
-| **tokimi** | In-session token-compression layer: compresses bulky CLI/MCP output (spilling full output to disk for targeted follow-ups) and injects concise coding rules. | [datamonsterr/tokimi](https://github.com/datamonsterr/tokimi) |
-| **tokenimum** | Cross-session observability daemon (`tkm` / `tkmd` / `tkm-hook`): records repo facts, usage, repeated failures, and tool-pruning suggestions. | [datamonsterr/tokenimum](https://github.com/datamonsterr/tokenimum) |
+| **SO** | Multi-harness, multi-account subagent orchestrator (MCP server + supervisor daemon + web UI). Routes tasks via Clef complexity scoring across accounts with headroom tracking and worktree isolation. | [SO](https://github.com/datamonsterr/so) |
+| **OtherSkill** | Categorized skill bank with automatic per-prompt skill selection across Claude Code, Codex, Antigravity, and OpenCode. | [OtherSkill](https://github.com/datamonsterr/other-skill) |
+| **tokimi (optional)** | Compresses bulky CLI/MCP output and injects concise coding rules. | Configure `TOKIMI_REPO` and `TOKIMI_REF` |
+| **tokenimum** | Cross-session observability daemon (`tkm` / `tkmd` / `tkm-hook`): records repo facts, usage, repeated failures, and tool-pruning suggestions. | [tokenimum](https://github.com/datamonsterr/tokenimum) |
 | **Claude Code** | Anthropic's CLI coding agent (`claude`). | [Claude Code docs](https://docs.claude.com/en/docs/claude-code) |
 | **Codex** | OpenAI's CLI coding agent (`codex`). | [openai/codex](https://github.com/openai/codex) |
 | **Antigravity CLI (`agy`)** | Google's CLI coding agent (`agy`). | [Antigravity CLI docs](https://antigravity.google/docs/cli/install) |
@@ -27,7 +27,7 @@ One repository to reproduce a complete multi-agent Linux coding workstation from
 | **Backup (optional)** | Nightly `restic` backup of agent state with optional `rclone` offsite copy. | [restic.net](https://restic.net) · [rclone.org](https://rclone.org) |
 | **Local TTS (optional)** | Local GPU VieNeu-TTS HTTP service (`127.0.0.1:8765`) + MCP `speak` tool for narrated demo videos. | [`components/tts.sh`](components/tts.sh) |
 
-See [`manifest/tools.json`](manifest/tools.json) for pinned versions and install commands, [`manifest/mcp.json`](manifest/mcp.json) for MCP server definitions, and [`skills/manifest.json`](skills/manifest.json) for the unified 136-skill bank.
+See [`manifest/tools.json`](manifest/tools.json) for pinned versions and install commands, [`manifest/mcp.json`](manifest/mcp.json) for MCP server definitions, and [`skills/manifest.json`](skills/manifest.json) for the unified skill catalog.
 
 ---
 
@@ -51,7 +51,7 @@ Copy `.env.example` to `.env` and fill in only the keys for components you use. 
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare | [dash.cloudflare.com](https://dash.cloudflare.com/profile/api-tokens) | SO, tokimi, OtherSkill Workers AI fallback |
 | `CLOUDFLARE_API_TOKEN` | Cloudflare | [dash.cloudflare.com/profile/api-tokens](https://dash.cloudflare.com/profile/api-tokens) | SO, tokimi |
 | `ZAI_API_KEY` | Z.ai | [z.ai](https://z.ai) | Optional agent/eval provider |
-| `OXIONAI_API_KEY` | OxionAI | OxionAI dashboard | OpenCode custom provider (`{env:OXIONAI_API_KEY}`) |
+| `OXIONAI_API_KEY` | OxionAI | OxionAI dashboard | OpenCode custom provider |
 | `HF_TOKEN` | Hugging Face | [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens) | `hf` CLI, local model downloads |
 | `GH_TOKEN` | GitHub | [github.com/settings/tokens](https://github.com/settings/tokens) (or `gh auth login`) | `gh` CLI, OtherSkill GitHub fetches |
 | `TTS_SERVER_REPO` | Git host | Private/custom repo URL (optional) | `components/tts.sh` |
@@ -66,19 +66,12 @@ Copy `.env.example` to `.env` and fill in only the keys for components you use. 
 ```bash
 git clone https://github.com/datamonsterr/agent-home.git ~/agent-home
 cd ~/agent-home
-
-# 1. Enable the gitleaks pre-commit hook
 git config core.hooksPath .githooks
-
-# 2. Configure secrets (gitignored)
-cp .env.example .env
-$EDITOR .env
-
-# 3. Preview everything without changing a file
 ./setup.sh --dry-run
-
-# 4. Run full bootstrap (default components)
 ./setup.sh
+cp .env.example .env  # On first install; fill in the keys you use.
+./setup.sh
+./setup.sh --verify
 ```
 
 ### Per-component & safety flags
@@ -94,11 +87,16 @@ $EDITOR .env
 
 Existing files are **never** clobbered: every modified file is backed up to `<file>.agent-home-bak.<timestamp>`, and files actively mutated by harnesses (such as `~/.codex/config.toml`) are written alongside as `*.agent-home` for manual merge unless `--force` is passed.
 
+`bin/skills-sync` installs vendored skills from this repo into the machine's OtherSkill bank.
+Use `--only <name>` for one skill and `--dry-run` to preview installs.
+Use `--check` to detect missing or drifted copies and `--bank-dir <path>` to use a different bank.
+Unrelated manifest skills not installed on a machine are expected to report as missing (use `--only` for a scoped check).
+
 ### Manual steps & optional private integrations
 
 - **Interactive authentication:** sign in once per harness (`claude`, `codex login`, `agy`, `opencode auth login`), start `orca-ide` once to sign in and install its hooks, and authenticate SO accounts (`so account login <name>`).
-- **Orca bots & automations:** create bot folders in Orca first, then rerun `./setup.sh --only orca-bots`, and recreate automations from `config/orca/automations.json` (see [`docs/orca.md`](docs/orca.md)).
-- **`datamonsterr/tokimi` (private repo):** currently private on GitHub; pass `--skip tokimi` if you do not have access.
+- **Orca bots & automations:** create the bots in Orca, then rerun `./setup.sh --only orca-bots` to restore their skills, tools, and automations (see [`docs/orca.md`](docs/orca.md)).
+- **Tokimi:** set `TOKIMI_REPO` to a Git URL you can access and `TOKIMI_REF` to a pinned commit SHA. Setup skips Tokimi when `TOKIMI_REPO` is unset.
 - **Local GPU TTS (`--only tts`):** requires setting `TTS_SERVER_REPO` to a private/custom repo URL (skipped automatically when unset).
 - **Offsite backups (`--only backup`):** requires configuring a `restic` password file (`RESTIC_PASSWORD_FILE`) and running `rclone config` once for `RESTIC_OFFSITE_REPO`.
 - **Source-available skills (`remotion-best-practices`):** not vendored in `skills/bank/`; fetched directly from `remotion-dev/skills` at a pinned commit SHA by `./setup.sh --only skills` (requires a configured OtherSkill setup first via `./setup.sh --only otherskill`) under Remotion's upstream license terms.
@@ -131,7 +129,7 @@ Owner
 
 Three complementary tools keep long multi-agent sessions fast and affordable:
 
-- **OtherSkill** dynamically selects only the 5–10 relevant skills from the unified 136-skill bank for each prompt, instead of stuffing every skill into every system prompt.
+- **OtherSkill** selects relevant skills from the bank for each prompt, including `gpu-cv-research` for Google Colab and Kaggle GPU jobs.
 - **tokimi** compresses verbose shell and MCP outputs in-session (preserving full logs in spill files for targeted queries) and provides concise coding guidelines.
 - **tokenimum** runs in the background (`tkmd`) to record repository facts, surface repeated failure loops, and track real token/cost metrics across sessions.
 
@@ -163,7 +161,7 @@ agent-home/
 │   ├── tools.json            # Pinned CLI tools, check commands, Arch/Debian install commands, env vars
 │   └── mcp.json              # MCP server registry and harness bindings
 ├── skills/
-│   ├── manifest.json         # Unified 136-skill catalog (vendor / fetch / installer / bot-local)
+│   ├── manifest.json         # Unified skill catalog (vendor / fetch / installer / bot-local)
 │   └── bank/                 # Vendored owner-authored & permissively licensed skills
 ├── bin/                      # Host scripts (mem-guard, cargo-target-prune, agent-backup)
 ├── systemd/                  # User systemd units and timers

@@ -20,7 +20,7 @@
       "headers": { "CONTEXT7_API_KEY": "${CONTEXT7_API_KEY}" },
       "env": ["CONTEXT7_API_KEY"],
       "harnesses": ["claude", "codex", "opencode", "agy"],
-      "registered_by": "components/mcp.sh (claude), config templates (codex, opencode, agy)",
+      "registered_by": "components/mcp.sh (all four harnesses)",
       "install": "none (remote)",
       "repo": "https://github.com/upstash/context7"
     },
@@ -42,7 +42,7 @@
       "args": ["${AH_SRC_DIR}/tts-server/mcp_server.py"],
       "env": [],
       "harnesses": ["orca-bots"],
-      "registered_by": "components/orca-bots.sh (per-bot `orca bot tools add`)",
+      "registered_by": "components/orca-bots.sh (per-bot `orca-ide bot tools add`)",
       "install": "components/tts.sh (optional; needs TTS_SERVER_REPO and an NVIDIA GPU)",
       "repo": "",
       "note": "Local VieNeu-TTS HTTP service on 127.0.0.1:8765 plus an MCP `speak` tool used by bots for narrated demo videos."
@@ -53,7 +53,7 @@
       "url": "https://mcp.cloudflare.com/mcp",
       "env": [],
       "harnesses": ["orca-bots", "claude"],
-      "registered_by": "Claude plugin cloudflare@cloudflare; per-bot `orca bot tools add` + `orca bot tools connect` (browser OAuth)",
+      "registered_by": "Claude plugin cloudflare@cloudflare; per-bot `orca-ide bot tools add` + `orca-ide bot tools connect` (browser OAuth)",
       "install": "none (remote, OAuth)",
       "repo": "https://github.com/cloudflare/skills"
     }

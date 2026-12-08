@@ -58,7 +58,16 @@ while IFS= read -r row; do
       p=$(jq -r .path <<<"$row")
       lic=$(jq -r '.license // ""' <<<"$row")
       up=$(jq -r '.upstream // ""' <<<"$row")
-      [ -f "$p/SKILL.md" ] || err "vendor skill $name missing $p/SKILL.md"
+      if [ "$p" != "skills/bank/$name" ] || [ ! -f "$p/SKILL.md" ]; then
+        err "vendor skill $name missing SKILL.md at its manifest path: $p"
+      elif ! awk -v name="$name" '
+        NR == 1 && $0 != "---" { exit }
+        NR > 1 && $0 == "---" { closed = 1; exit }
+        /^name:[[:blank:]]+/ { names++; matches = ($2 == name && NF == 2) }
+        END { exit !(closed && names == 1 && matches) }
+      ' "$p/SKILL.md"; then
+        err "vendor skill $name frontmatter name does not match $p"
+      fi
       if [ -z "$lic" ] || [ "$lic" = "unspecified" ]; then
         err "vendor skill $name has missing or unspecified license"
       elif [ "$lic" != "owner-authored" ]; then
@@ -95,6 +104,11 @@ while IFS= read -r row; do
     installer)
       [ -n "$(jq -r '.installer // ""' <<<"$row")" ] || err "installer skill $name missing installer field"
       ;;
+    orca-bundle)
+      if [ "$name" != orca-computer-use ] || ! jq -e '.categories == ["testing"]' <<<"$row" >/dev/null; then
+        err "unexpected Orca bundled skill or category: $name"
+      fi
+      ;;
     *)
       err "unknown skill action for $name: $action"
       ;;
@@ -109,6 +123,12 @@ for d in skills/bank/*/; do
 done
 # Restricted Remotion skill must not be vendored
 [ ! -d "skills/bank/remotion-best-practices" ] || err "remotion-best-practices must not be vendored under skills/bank/"
+# Retired skills must not be restored or advertised by the repository.
+if git grep -nFi 'colab-gpu' -- README.md docs manifest skills components config .github; then
+  err "repository still references the retired GPU skill"
+elif [ "$?" -ne 1 ]; then
+  err "could not scan for references to the retired GPU skill"
+fi
 [ "$fail" -eq "$b" ] && pass "skills/manifest.json, notices, and skills/bank/ are 100% consistent"
 
 echo "==> 6. Validate setup.sh --list and --dry-run in clean HOME"
@@ -134,6 +154,7 @@ for target in \
   [ -e "$target" ] && err "setup.sh --dry-run wrote target path: $target"
 done
 [ "$fail" -eq "$before_fail" ] && pass "setup.sh --dry-run succeeded cleanly without writing target configs"
+[ -z "$(find "$tmp_home" -mindepth 1 -print -quit)" ] || err "setup.sh --dry-run wrote to HOME"
 
 echo "==> 7. Validate components/skills.sh pinned-SHA fetch behavior (regression check)"
 b=$fail
@@ -272,17 +293,25 @@ run_place_otherskill "00000000000000000000000000000000" 1 0 "$ROOT/config/others
   || err "place_otherskill_config DRY_RUN=1 on existing file failed"
 [ ! -e "$os_dest.agent-home" ] || err "place_otherskill_config DRY_RUN=1 wrote $os_dest.agent-home"
 
-# Differing existing file writes .agent-home sidecar with FORCE=0 and replaces with backup on FORCE=1
+# Credential-dependent changes go directly into the active config, backed up.
 run_place_otherskill "00000000000000000000000000000000" 0 0 "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest" >/dev/null 2>&1 \
-  || err "place_otherskill_config sidecar check failed"
-[ -f "$os_dest.agent-home" ] || err "place_otherskill_config did not write .agent-home sidecar when existing file differed"
-[ "$(stat -c '%a' "$os_dest.agent-home")" = "600" ] \
-  || err "otherskill sidecar mode expected 600, got $(stat -c '%a' "$os_dest.agent-home")"
+  || err "place_otherskill_config credential update failed"
+[ ! -e "$os_dest.agent-home" ] || err "credential update wrote a sidecar"
+[ "$(stat -c '%a' "$os_dest")" = "600" ] || err "otherskill config must retain mode 600"
 run_place_otherskill "00000000000000000000000000000000" 0 1 "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest" >/dev/null 2>&1 \
   || err "place_otherskill_config FORCE=1 overwrite failed"
 jq -e '.fallback[] | select(.provider == "cloudflare" and .accountId == "00000000000000000000000000000000")' "$os_dest" >/dev/null 2>&1 \
   || err "place_otherskill_config FORCE=1 did not update $os_dest"
 compgen -G "$os_dest.agent-home-bak.*" >/dev/null || err "place_otherskill_config FORCE=1 did not create backup"
+
+OPENROUTER_API_KEY=fixture-router run_place_otherskill unset 0 0 \
+  "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest" >/dev/null
+jq -e '.provider == "openrouter" and (.model | endswith(":free"))' "$os_dest" >/dev/null \
+  || err "OpenRouter-only setup must use an explicit free model supported by the OtherSkill pin"
+TYPESAFE_API_KEY=fixture-typesafe run_place_otherskill unset 0 0 \
+  "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest" >/dev/null
+jq -e '.provider == "typesafe" and .model == "jev-latest"' "$os_dest" >/dev/null \
+  || err "Typesafe added later must restore the default OtherSkill route"
 
 # Bot template works identically via orca-bots placement path
 run_place_otherskill unset 0 0 "$ROOT/config/orca/bots/designer/otherskill.config.json.tmpl" "$os_dest_bot" >/dev/null \
@@ -292,6 +321,43 @@ jq -e '[.fallback[]? | select(.provider == "cloudflare")] | length == 0' "$os_de
 
 rm -rf "$os_root"
 [ "$fail" -eq "$b" ] && pass "OtherSkill manifest pin and config placement behave cleanly"
+
+echo "==> 9. Validate skills-sync against an isolated bank"
+bash tests/test_skills_sync.sh || err "skills-sync fixture failed"
+
+echo "==> 10. Audit public tree for private identifiers"
+b=$fail
+private_names='agent-home-privat[e]|duolif[y]|(^|[^[:alnum:]_])gs[m]([^[:alnum:]_]|$)|taphoa-min[i]|optimize-toke[n]|po-mento[r]|workspace-cleanup-[2]|unreviewed-agent-wor[k]'
+private_values='(^|[^[:alnum:]_.-])/home/[[:alnum:]_-]+|\.ts\.net\b|\b100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}\b'
+private_values+='|(CLOUDFLARE_ACCOUNT_ID|["]accountId["])[[:blank:]]*[:=][[:blank:]]*["]?([[:xdigit:]]{32})\b|/accounts/[[:xdigit:]]{32}\b'
+if git grep -Iil --untracked -E "$private_names|$private_values" -- .; then
+  err "private project, bot, host or account data found"
+elif [ "$?" -ne 1 ]; then
+  err "could not scan for private project, bot, host and account data"
+fi
+if git ls-files --cached --others --exclude-standard | grep -iE "$private_names"; then
+  err "private project or bot identifier found in a path"
+fi
+
+contact_pattern='datamonster[r]|[[:alnum:]_.%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}'
+if candidates=$(git grep -Iin --untracked -E "$contact_pattern" -- .); then
+  # Keep exact public project links, upstream license credits and reserved example addresses.
+  unexpected=$(sed -E \
+    -e '/^LICENSE:[0-9]+:Copyright \(c\) 2026 datamonste[r]r$/d' \
+    -e 's#https://github\.com/datamonste[r]r/(agent-home|so|other-skill|tokenimum)(\.git)?([^[:alnum:]_./-]|$)#\3#g' \
+    -e 's#https://raw\.githubusercontent\.com/datamonste[r]r/tokenimum/main/install\.sh([^[:alnum:]_./-]|$)#\1#g' \
+    -e 's#[[:alnum:]_.%+-]+@example\.(com|net|org)\b##g' \
+    -e '/^skills\/bank\/ui-styling\/canvas-fonts\/[^:]+-OFL\.txt:/d' \
+    -e '/^skills\/bank\/design-system\/scripts\/generate-slide\.py:/s/hello[@]claudekit\.ai//g' \
+    <<<"$candidates" | grep -iE "$contact_pattern" | cut -d: -f1,2 || true)
+  if [ -n "$unexpected" ]; then
+    printf '%s\n' "$unexpected"
+    err "unapproved email or repository owner reference found"
+  fi
+elif [ "$?" -ne 1 ]; then
+  err "could not scan for emails and repository owner references"
+fi
+[ "$fail" -eq "$b" ] && pass "public tree audit found no private identifiers"
 
 if [ "$fail" -gt 0 ]; then
   echo "FAILED with $fail error(s)" >&2

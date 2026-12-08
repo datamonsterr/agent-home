@@ -9,17 +9,21 @@ main() {
   place_file "$c/claude/keybindings.json" "$HOME/.claude/keybindings.json"
   merge_markdown "$c/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
   # Codex
-  place_once "$c/codex/config.toml.tmpl" "$HOME/.codex/config.toml"
-  # OpenCode (provider keys use OpenCode's own {env:VAR} syntax, resolved at runtime)
+  if [ ! -f "${CODEX_HOME:-$HOME/.codex}/config.toml" ] || [ "$FORCE" = 1 ]; then
+    place_file "$c/codex/config.toml.tmpl" "${CODEX_HOME:-$HOME/.codex}/config.toml" 0600
+  fi
+  # OpenCode
   merge_json "$c/opencode/opencode.json" "$XDG_CONFIG_HOME/opencode/opencode.json"
   merge_json "$c/opencode/cli.json" "$XDG_CONFIG_HOME/opencode/cli.json"
   local f
   for f in "$c"/opencode/agents/*.md "$c"/opencode/commands/*.md; do
     place_file "$f" "$XDG_CONFIG_HOME/opencode/$(basename "$(dirname "$f")")/$(basename "$f")"
   done
+  for f in "$c"/opencode/plugins/agent-home/*; do
+    place_file "$f" "$XDG_CONFIG_HOME/opencode/plugins/agent-home/${f##*/}"
+  done
   # Antigravity CLI (agy)
   merge_json "$c/agy/settings.json.tmpl" "$HOME/.gemini/antigravity-cli/settings.json"
-  merge_json "$c/agy/mcp_config.json.tmpl" "$HOME/.gemini/config/mcp_config.json"
   merge_markdown "$c/agy/GEMINI.md" "$HOME/.gemini/GEMINI.md"
 }
 
