@@ -4,7 +4,7 @@ main() {
   local dir=$AH_SRC_DIR/so rev target_dir
   rev=$(tool_field so version)
   git_checkout https://github.com/datamonsterr/so.git "$dir" "$rev"
-  if [ "$DRY_RUN" != 1 ] && [ -x "$AH_BIN_DIR/so" ] && [ "$(git -C "$dir" rev-parse HEAD)" = "$rev" ] \
+  if [ -x "$AH_BIN_DIR/so" ] && [ "$(git -C "$dir" rev-parse HEAD 2>/dev/null)" = "$rev" ] \
      && [ "$AH_BIN_DIR/so" -nt "$dir/.git/HEAD" ]; then
     ok "so at $rev already built"
   else
