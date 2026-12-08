@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # SO: built from the pinned commit, web UI embedded, so.service user unit.
 main() {
-  local dir=$AH_SRC_DIR/so rev
+  local dir=$AH_SRC_DIR/so rev target_dir
   rev=$(tool_field so version)
   git_checkout https://github.com/datamonsterr/so.git "$dir" "$rev"
   if [ "$DRY_RUN" != 1 ] && [ -x "$AH_BIN_DIR/so" ] && [ "$(git -C "$dir" rev-parse HEAD)" = "$rev" ] \
@@ -11,7 +11,15 @@ main() {
     run pnpm -C "$dir/web" install --frozen-lockfile
     run pnpm -C "$dir/web" build
     run cargo build --release --locked --manifest-path "$dir/Cargo.toml" -p so
-    run install -Dm755 "$dir/target/release/so" "$AH_BIN_DIR/so"
+    target_dir=$dir/target
+    if [ "$DRY_RUN" != 1 ]; then
+      target_dir=$(cargo metadata --format-version 1 --no-deps --manifest-path "$dir/Cargo.toml" | jq -er '.target_directory // empty') \
+        || die "could not resolve cargo target_directory for $dir"
+    elif [ -f "$dir/Cargo.toml" ] && have cargo; then
+      target_dir=$(cargo metadata --format-version 1 --no-deps --manifest-path "$dir/Cargo.toml" 2>/dev/null | jq -r '.target_directory // empty') || true
+      : "${target_dir:=$dir/target}"
+    fi
+    run install -Dm755 "$target_dir/release/so" "$AH_BIN_DIR/so"
   fi
   # Secrets the router reads (key_file paths in config.toml).
   write_secret_env "$XDG_CONFIG_HOME/typesafe/typesafe.env" TYPESAFE_API_KEY

@@ -14,7 +14,7 @@
     { "name": "claude",     "component": "agents", "version": "2.1.337", "check": "claude --version", "install": "curl -fsSL https://claude.ai/install.sh | bash -s 2.1.337", "repo": "https://docs.claude.com/en/docs/claude-code", "env": [] },
     { "name": "codex",      "component": "agents", "version": "0.173.0", "check": "codex --version", "install": "npm install -g --prefix \"$HOME/.local\" @openai/codex@0.173.0", "repo": "https://github.com/openai/codex", "env": [] },
     { "name": "agy",        "component": "agents", "version": "", "check": "agy --version", "install": "curl -fsSL https://antigravity.google/cli/install.sh | bash", "repo": "https://antigravity.google/docs/cli/install", "env": [] },
-    { "name": "opencode",   "component": "agents", "version": "2.4.4", "check": "opencode --version", "install": "npm install -g --prefix \"$HOME/.local\" opencode-ai@2.4.4", "repo": "https://opencode.ai", "env": ["OXIONAI_API_KEY"] },
+    { "name": "opencode",   "component": "agents", "version": "2.4.4", "check": "opencode --version", "install": "curl -fsSL https://opencode.ai/v2/install | SHELL=\"${SHELL:-/bin/bash}\" bash -s -- --no-modify-path --version 2.4.4 && mkdir -p \"${AH_BIN_DIR:-$HOME/.local/bin}\" && ln -sf \"$HOME/.opencode/bin/opencode\" \"${AH_BIN_DIR:-$HOME/.local/bin}/opencode\"", "repo": "https://opencode.ai", "env": ["OXIONAI_API_KEY"] },
 
     { "name": "orca-ide",   "component": "orca", "version": "1.4.292", "check": "orca-ide --version", "install": "builtin", "repo": "https://github.com/stablyai/orca", "env": [] },
 

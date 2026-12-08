@@ -238,4 +238,72 @@ if run_agents --only agents >"$sandbox/absent-claude.log" 2>&1; then
 fi
 grep -Fq "error: failed to install claude ($claude_pin)" "$sandbox/absent-claude.log"
 
-echo 'PASS: keyless install, keys-only rerun, no-op rerun, upgrade-failure fallback and secret-free doctor'
+# components/so.sh resolves custom cargo build.target-dir via `cargo metadata`
+# and stays safe during --dry-run with or without Cargo.toml.
+so_home=$sandbox/so-target-home
+so_stubs=$sandbox/so-target-stubs
+so_target=$sandbox/custom-cargo-target
+so_rev=$(jq -er '.tools[]|select(.name=="so")|.version' "$MANIFEST")
+mkdir -p "$so_home/.local/bin" "$so_home/dev/so/.git" "$so_home/dev/so/integrations/orca/skills/so-orca" "$so_stubs"
+printf 'fixture\n' >"$so_home/dev/so/.git/HEAD"
+printf '[package]\nname = "so"\nversion = "0.1.0"\n' >"$so_home/dev/so/Cargo.toml"
+printf 'fixture\n' >"$so_home/dev/so/integrations/orca/skills/so-orca/SKILL.md"
+cat >"$so_stubs/git" <<STUB
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "\$1" = -C && "\$3" = rev-parse ]]
+echo '$so_rev'
+STUB
+cat >"$so_stubs/pnpm" <<'STUB'
+#!/usr/bin/env bash
+exit 0
+STUB
+cat >"$so_stubs/cargo" <<STUB
+#!/usr/bin/env bash
+set -euo pipefail
+case "\$1" in
+  build)
+    [[ "\$*" == *"--manifest-path $so_home/dev/so/Cargo.toml"* ]]
+    mkdir -p "$so_target/release"
+    cat >"$so_target/release/so" <<'BIN'
+#!/usr/bin/env bash
+echo 'custom-target-dir-so'
+BIN
+    chmod +x "$so_target/release/so"
+    ;;
+  metadata)
+    [[ "\$*" == *"--format-version 1"* && "\$*" == *"--no-deps"* && "\$*" == *"--manifest-path $so_home/dev/so/Cargo.toml"* ]]
+    printf '{"target_directory":"%s"}\n' "$so_target"
+    ;;
+  *) exit 1 ;;
+esac
+STUB
+cat >"$so_stubs/systemctl" <<'STUB'
+#!/usr/bin/env bash
+exit 1
+STUB
+chmod +x "$so_stubs/"{git,pnpm,cargo,systemctl}
+
+run_so() {
+  HOME="$so_home" XDG_CONFIG_HOME="$so_home/.config" XDG_DATA_HOME="$so_home/.local/share" \
+    AH_SRC_DIR="$so_home/dev" AH_BIN_DIR="$so_home/.local/bin" PATH="$so_stubs:$up_sysbin" \
+    "$repo/setup.sh" "$@"
+}
+
+run_so --only so --dry-run >"$sandbox/so-target-dry.log" 2>&1
+grep -Fq "install -Dm755 $so_target/release/so $so_home/.local/bin/so" "$sandbox/so-target-dry.log"
+test ! -e "$so_home/.local/bin/so"
+
+HOME="$sandbox/so-dry-empty" XDG_CONFIG_HOME="$sandbox/so-dry-empty/.config" \
+  XDG_DATA_HOME="$sandbox/so-dry-empty/.local/share" \
+  AH_SRC_DIR="$sandbox/so-dry-empty/dev" AH_BIN_DIR="$sandbox/so-dry-empty/.local/bin" \
+  PATH="$so_stubs:$up_sysbin" "$repo/setup.sh" --only so --dry-run >"$sandbox/so-empty-dry.log" 2>&1
+grep -Fq "install -Dm755 $sandbox/so-dry-empty/dev/so/target/release/so $sandbox/so-dry-empty/.local/bin/so" "$sandbox/so-empty-dry.log"
+test ! -e "$sandbox/so-dry-empty"
+
+run_so --only so >"$sandbox/so-target.log" 2>&1
+test -x "$so_home/.local/bin/so"
+cmp "$so_target/release/so" "$so_home/.local/bin/so"
+test ! -e "$so_home/dev/so/target"
+
+echo 'PASS: keyless install, keys-only rerun, no-op rerun, upgrade-failure fallback, custom cargo target-dir and secret-free doctor'
