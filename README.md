@@ -25,7 +25,7 @@ Run setup as your regular user. It writes to your home directory and uses upstre
 
 Add `--allow-system-packages` if setup needs to use sudo for distro packages. Otherwise install those packages yourself. Add `~/.local/bin` to your shell's PATH if needed.
 
-Setup passes installers, builds, source checkouts, and service controls a limited environment with runtime paths and tool configuration locations. Those processes still have the filesystem access of your user account.
+Setup starts with selected runtime paths and tool configuration locations. It supplies configured keys only to steps that use them. Programs it launches retain the filesystem access of your user account.
 
 Use a clean source directory for components built from Git. Setup stops if an existing checkout has local changes or a different origin. Set `AH_SRC_DIR` in your environment to choose a directory other than `~/dev`.
 

@@ -4,6 +4,8 @@
 # so --dry-run prints the plan and changes nothing.
 
 : "${AH_ROOT:?AH_ROOT must be set}"
+# shellcheck source=lib/setup-env.sh
+. "${BASH_SOURCE[0]%/*}/setup-env.sh"
 : "${DRY_RUN:=0}"
 : "${FORCE:=0}"
 : "${AH_STAMP:=$(date +%Y%m%d-%H%M%S)}"
@@ -28,8 +30,6 @@ warn() { printf '  %swarn%s %s\n' "$C_Y" "$C_0" "$*" >&2; }
 die()  { printf '%serror:%s %s\n' "$C_R" "$C_0" "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
-AH_SECRET_VARS='OPENROUTER_API_KEY CONTEXT7_API_KEY ZAI_API_KEY TYPESAFE_API_KEY OXIONAI_API_KEY HF_TOKEN GH_TOKEN CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN'
-
 # redact TEXT: replace the value of every secret variable with ${NAME}, so
 # dry-run output and logs never show a key.
 redact() {
@@ -51,12 +51,7 @@ run() {
 install_env() {
   local name
   local -a vars=()
-  for name in HOME PATH TMPDIR TERM LANG LC_ALL CI AH_ROOT AH_BIN_DIR AH_SRC_DIR \
-    XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME XDG_RUNTIME_DIR \
-    DBUS_SESSION_BUS_ADDRESS COPILOT_HOME TOKIMI_HOME CLAUDE_CONFIG_DIR CODEX_HOME OPENCODE_CONFIG_DIR PI_CODING_AGENT_DIR \
-    OTHERSKILL_BANK_PATH OTHERSKILL_CONFIG \
-    CARGO_HOME CARGO_TARGET_DIR RUSTUP_HOME MISE_CONFIG_DIR MISE_DATA_DIR MISE_CACHE_DIR GIT_TERMINAL_PROMPT TKM_TKMD_BIN \
-    NPM_CONFIG_USERCONFIG npm_config_userconfig SSL_CERT_FILE SSL_CERT_DIR CURL_CA_BUNDLE NODE_EXTRA_CA_CERTS; do
+  for name in "${AH_RUNTIME_VARS[@]}"; do
     if [[ -v $name ]]; then vars+=("$name=${!name}"); fi
   done
   env -i "${vars[@]}" "$@"
@@ -438,7 +433,7 @@ load_env() {
     [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]] && continue
     [[ "$line" == *=* ]] || die 'expected KEY=VALUE in .env'
     k=${line%%=*}
-    case " $AH_SECRET_VARS TOKIMI_REPO TOKIMI_REF ORCA_AUTOMATIONS_FILE TTS_SERVER_REPO TTS_SERVER_REF RESTIC_PASSWORD_FILE RESTIC_LOCAL_REPO RESTIC_OFFSITE_REPO BACKUP_MOUNTPOINT BACKUP_PATHS_FILE BACKUP_INCLUDE_AGENT_STATE " in
+    case " $AH_SECRET_VARS $AH_SETUP_OPTIONS " in
       *" $k "*) ;;
       *) die 'unsupported variable in .env (see .env.example)' ;;
     esac
