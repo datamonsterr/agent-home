@@ -149,6 +149,11 @@ place_otherskill_config() {
       | if ($new | has("enabledCategories") | not) and .enabledCategories ==
           ["backend","frontend/react","frontend/ui-ux","devops","testing","management"]
         then del(.enabledCategories) else . end
+      | if ($new.categories? | type) == "array" then
+          (($new.categories | map(.id)) as $tids
+          | .categories = $new.categories + (($old.categories? | if type == "array" then . else [] end)
+              | map(select(.id as $id | ($tids | index($id)) == null))))
+        else . end
       | .fallback = (($old.fallback // []) | map(select(.provider != "cloudflare"))
           | if $new.provider == "openrouter" then map(select(.provider != "typesafe")) else . end)
         + ($new.fallback | map(select(.provider == "cloudflare")))

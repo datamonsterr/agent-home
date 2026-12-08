@@ -121,6 +121,14 @@ for d in skills/bank/*/; do
   d=${d%/}
   grep -qx "$d" <<<"$manifest_vendor_paths" || err "orphan directory in skills/bank not in manifest: $d"
 done
+# Every category referenced in skills/manifest.json must exist in the OtherSkill config template
+while IFS= read -r missing_cat; do
+  err "skills/manifest.json uses category missing from config/otherskill/otherskill.config.json.tmpl: $missing_cat"
+done < <(jq -r --slurpfile cfg config/otherskill/otherskill.config.json.tmpl '
+  ($cfg[0].categories | map(.id)) as $known
+  | [.skills[].categories[]?] | unique
+  | map(select(. as $c | ($known | index($c)) == null))[]
+' skills/manifest.json)
 # Restricted Remotion skill must not be vendored
 [ ! -d "skills/bank/remotion-best-practices" ] || err "remotion-best-practices must not be vendored under skills/bank/"
 # Retired skills must not be restored or advertised by the repository.
@@ -312,6 +320,21 @@ TYPESAFE_API_KEY=fixture-typesafe run_place_otherskill unset 0 0 \
   "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest" >/dev/null
 jq -e '.provider == "typesafe" and .model == "jev-latest"' "$os_dest" >/dev/null \
   || err "Typesafe added later must restore the default OtherSkill route"
+
+# Existing categories: template wins per id in template order, local extras preserved
+cat >"$os_dest" <<'JSON'
+{"agent":"codex","categories":[{"id":"testing","description":"stale-testing"},{"id":"custom/local","description":"Local extra"}]}
+JSON
+chmod 0600 "$os_dest"
+run_place_otherskill unset 0 0 "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest" >/dev/null 2>&1 \
+  || err "place_otherskill_config category merge failed"
+jq -e --slurpfile tmpl "$ROOT/config/otherskill/otherskill.config.json.tmpl" '
+  (.categories | map(.id)) == (($tmpl[0].categories | map(.id)) + ["custom/local"])
+  and (.categories[] | select(.id == "testing") | .description) == ($tmpl[0].categories[] | select(.id == "testing") | .description)
+  and (.categories[] | select(.id == "custom/local") | .description) == "Local extra"
+  and .agent == "codex"
+' "$os_dest" >/dev/null 2>&1 \
+  || err "place_otherskill_config category merge did not preserve template order, template wins, or local extras"
 
 # Bot template works identically via orca-bots placement path
 run_place_otherskill unset 0 0 "$ROOT/config/orca/bots/designer/otherskill.config.json.tmpl" "$os_dest_bot" >/dev/null \
