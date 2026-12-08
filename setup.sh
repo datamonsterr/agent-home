@@ -7,7 +7,7 @@ AH_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 export AH_ROOT
 
 # Order matters: later components use tools installed by earlier ones.
-DEFAULT_COMPONENTS=(prereqs agents orca so tokenimum tokimi otherskill skills configs mcp orca-bots services extras)
+DEFAULT_COMPONENTS=(prereqs agents orca configs so tokenimum tokimi otherskill skills mcp orca-bots services extras)
 OPTIONAL_COMPONENTS=(backup tts)
 
 usage() {
@@ -15,6 +15,7 @@ usage() {
 Usage: ./setup.sh [options]
 
   --dry-run         Print every action; change nothing.
+  --verify          Inspect the installation and report warnings without applying setup.
   --only a,b        Run only these components (may include optional ones).
   --skip a,b        Skip these components.
   --force           Overwrite tool-managed files (e.g. ~/.codex/config.toml) after backing them up.
@@ -29,10 +30,11 @@ Existing files are never overwritten without a *.agent-home-bak.<timestamp> back
 EOF
 }
 
-DRY_RUN=0 FORCE=0 ONLY='' SKIP=''
+DRY_RUN=0 FORCE=0 VERIFY=0 ONLY='' SKIP=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
+    --verify) VERIFY=1 ;;
     --force) FORCE=1 ;;
     --only) ONLY=${2:?--only needs a value}; shift ;;
     --only=*) ONLY=${1#*=} ;;
@@ -49,6 +51,12 @@ export DRY_RUN FORCE
 # shellcheck source=lib/common.sh
 . "$AH_ROOT/lib/common.sh"
 load_env
+if [ "$VERIFY" = 1 ]; then
+  # shellcheck source=lib/verify.sh
+  . "$AH_ROOT/lib/verify.sh"
+  verify
+  exit
+fi
 
 in_list() { case ",$2," in *",$1,"*) return 0 ;; esac; return 1; }
 

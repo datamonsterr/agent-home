@@ -14,4 +14,5 @@
 .DS_Store
 __pycache__/
 *.pyc
+.coverage
 node_modules/

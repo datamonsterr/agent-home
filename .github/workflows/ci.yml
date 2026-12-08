@@ -15,12 +15,16 @@ jobs:
         run: |
           shellcheck -x \
             setup.sh \
-            lib/common.sh \
+            lib/*.sh \
             components/*.sh \
             bin/agent-backup \
             bin/mem-guard \
+            bin/skills-sync \
             config/claude/hooks/*.sh \
             tests/*.sh \
+            skills/bank/agent-mistake-ladder/scripts/promote.sh \
+            skills/bank/mvp-techstack/templates/commitlint.sh \
+            skills/bank/no-slop/scripts/inventory-docs.sh \
             .githooks/pre-commit
 
   consistency:
@@ -30,6 +34,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Run consistency tests
         run: bash tests/test_consistency.sh
+      - name: Test keyless install and keyed reruns
+        run: bash tests/test_setup_rerun.sh
+      - name: Test OpenCode 2 hook adapters
+        run: node tests/test_opencode_plugin.mjs
 
   dry-run-containers:
     name: Dry-run (${{ matrix.distro }})

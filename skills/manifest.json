@@ -12,6 +12,18 @@
       "license": "Apache-2.0"
     },
     {
+      "name": "agent-mistake-ladder",
+      "action": "vendor",
+      "categories": [
+        "ai-data",
+        "management",
+        "testing"
+      ],
+      "path": "skills/bank/agent-mistake-ladder",
+      "upstream": "ideas from poteto/pstack (MIT)",
+      "license": "owner-authored"
+    },
+    {
       "name": "analyze-mece-tree",
       "action": "vendor",
       "categories": [
@@ -146,14 +158,6 @@
       "license": "unspecified"
     },
     {
-      "name": "colab-gpu",
-      "action": "installer",
-      "categories": [],
-      "installer": "orca plugin install vzxxbacq.colab",
-      "upstream": "https://github.com/stablyai/orca",
-      "license": "Proprietary / Orca plugin"
-    },
-    {
       "name": "conventional-commits",
       "action": "vendor",
       "categories": [
@@ -172,6 +176,18 @@
       "path": "skills/bank/create-prd",
       "upstream": "",
       "license": "MIT"
+    },
+    {
+      "name": "cv-autoresearch",
+      "action": "vendor",
+      "categories": [
+        "ai-data",
+        "management",
+        "testing"
+      ],
+      "path": "skills/bank/cv-autoresearch",
+      "upstream": "ideas from poteto/pstack (MIT)",
+      "license": "owner-authored"
     },
     {
       "name": "design-context",
@@ -541,6 +557,18 @@
       "license": "MIT"
     },
     {
+      "name": "gpu-cv-research",
+      "action": "vendor",
+      "categories": [
+        "ai-data",
+        "devops",
+        "management"
+      ],
+      "path": "skills/bank/gpu-cv-research",
+      "upstream": "ideas from poteto/pstack (MIT)",
+      "license": "owner-authored"
+    },
+    {
       "name": "grill-me",
       "action": "vendor",
       "categories": [
@@ -716,20 +744,31 @@
       "action": "vendor",
       "categories": [
         "backend",
-        "frontend/ui-ux",
+        "devops",
         "management"
       ],
       "path": "skills/bank/mvp-techstack",
-      "upstream": "",
+      "upstream": "ideas from poteto/pstack (MIT)",
+      "license": "owner-authored"
+    },
+    {
+      "name": "no-slop",
+      "action": "vendor",
+      "categories": [
+        "devops",
+        "docs"
+      ],
+      "path": "skills/bank/no-slop",
+      "upstream": "ideas from poteto/pstack (MIT)",
       "license": "owner-authored"
     },
     {
       "name": "orca-artifacts",
       "action": "installer",
       "categories": [],
-      "installer": "orca-ide (built-in)",
+      "installer": "components/orca.sh (config/orca/artifacts-skill.md)",
       "upstream": "https://github.com/stablyai/orca",
-      "license": "Proprietary / Orca"
+      "license": "owner-authored"
     },
     {
       "name": "orca-cli",
@@ -741,9 +780,8 @@
     },
     {
       "name": "orca-computer-use",
-      "action": "installer",
-      "categories": [],
-      "installer": "orca-ide (built-in)",
+      "action": "orca-bundle",
+      "categories": ["testing"],
       "upstream": "https://github.com/stablyai/orca",
       "license": "Proprietary / Orca"
     },
@@ -1335,7 +1373,7 @@
       "action": "bot-local",
       "categories": [],
       "paths": [
-        "config/orca/bots/workspace-cleanup-2/skills/workspace-hygiene"
+        "config/orca/bots/workspace-cleanup/skills/workspace-hygiene"
       ],
       "upstream": "",
       "license": "owner-authored"

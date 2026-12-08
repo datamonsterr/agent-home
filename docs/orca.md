@@ -10,15 +10,31 @@ Orca stores runtime state (`profile-state.db`, bot memory, chat transcripts, OAu
    ```bash
    ./setup.sh --only orca-bots
    ```
-   This restores each bot's `SOUL.md`, bot-local `skills/`, `otherskill.config.json`, and registers bot tools (`orca bot tools add`).
+   This restores each bot's `SOUL.md`, its `skills.txt` selection and bot-local skills, and `otherskill.config.json`. It also registers bot tools.
 4. For OAuth-backed MCP tools (such as `cloudflare`), connect once interactively per bot:
    ```bash
-   orca bot tools connect cloudflare --bot "<Bot Name>"
+   orca-ide bot tools connect cloudflare --bot "<Bot Name>"
    ```
 
 ## 2. Automations
 
-Orca does not currently expose a CLI command to import automations directly. `config/orca/automations.json` is an exported reference of the recurring automations (schedules, target bots, and prompts) so they can be recreated cleanly in the Orca UI under **Automations**.
+The default `config/orca/automations.json` contains an empty `automations` list. To restore schedules, set `ORCA_AUTOMATIONS_FILE` to a JSON file outside the repo. Add an entry like this to `automations`, using a bot folder from `config/orca/bots/` that already exists in Orca.
+
+```json
+{
+  "name": "Weekly research roundup",
+  "bot": "researcher",
+  "agent": "codex",
+  "prompt": "Summarize the week's research notes.",
+  "rrule": "0 9 * * 1",
+  "timezone": "UTC",
+  "runsIn": "new",
+  "resultsTo": "chat",
+  "missedRunGraceMinutes": 60
+}
+```
+
+With Orca open, run `./setup.sh --only orca-bots` to create missing schedules. Existing schedules keep their settings.
 
 ## 3. Project Hook Policy (`shared-only` vs local overrides)
 

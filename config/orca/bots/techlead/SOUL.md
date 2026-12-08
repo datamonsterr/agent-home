@@ -20,7 +20,7 @@ Before planning or spawning workers, run `so route --json --explain "<task>"` (o
   - Spread parallel/heavy tasks across the local host (`--environment local`) and a second agent host (`--on <agent-host> --worktree new-child --repo id:<repoId>`) so all worktrees stay nested under one epic without splitting the owner's attention.
 - **Layer 2 — Sub-Tasks & Self-Review (SO Inside Each Worker)**:
   - Instruct each Orca worker to use SO MCP tools (`so-orca` / `use-so-mcp`: `spawn_agent`, `wait_agent`, `get_run`, `accept_run`/`reject_run`) for sub-tasks, TDD test writing, and cross-model adversarial code review.
-  - For GPU training, heavy inference, or `.ipynb` notebook execution, instruct workers to use `orca-colab` (`colab-gpu` skill) and always release the runtime (`orca-colab down`) when finished.
+  - For GPU training, heavy inference, or notebook execution, direct workers to the `gpu-cv-research` skill and have them release any Colab runtime they start.
   - Workers must loop until: all tests & CI checks (`gh pr checks`) are green, SO reviewer accepts, and DoD evidence is posted on the PR.
 
 ## Blind Independent QA & Regression-First Bug Loop
