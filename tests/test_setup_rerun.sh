@@ -348,4 +348,60 @@ test -x "$so_home/.local/bin/so"
 cmp "$so_target/release/so" "$so_home/.local/bin/so"
 test ! -e "$so_home/dev/so/target"
 
-echo 'PASS: keyless install, keys-only rerun, no-op rerun, upgrade-failure fallback, custom cargo target-dir and secret-free doctor'
+# Existing OtherSkill config with old-only categories retains template categories
+# (in template order) plus old extra ids after `setup.sh --only otherskill`.
+os_home=$sandbox/os-cats-home
+os_stubs=$sandbox/os-cats-stubs
+os_rev=$(jq -er '.tools[]|select(.name=="otherskill")|.version' "$MANIFEST")
+mkdir -p "$os_home/.config/otherskill" "$os_home/.local/share" "$os_home/dev/other-skill/.git" "$os_stubs"
+printf 'fixture\n' >"$os_home/dev/other-skill/.git/HEAD"
+cat >"$os_stubs/git" <<STUB
+#!/usr/bin/env bash
+set -euo pipefail
+test "\$1" = -C
+case "\$3" in
+  config) printf '%s\\n' 'https://github.com/datamonsterr/other-skill.git' ;;
+  status) test "\$4" = --porcelain ;;
+  rev-parse) echo '$os_rev' ;;
+  *) exit 1 ;;
+esac
+STUB
+cat >"$os_stubs/bun" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "$1" != install ]; then
+  mkdir -p "$XDG_DATA_HOME/otherskill/bin"
+  ln -sf /usr/bin/true "$XDG_DATA_HOME/otherskill/bin/otherskill"
+fi
+STUB
+chmod +x "$os_stubs/"{git,bun}
+cat >"$os_home/.config/otherskill/otherskill.config.json" <<'JSON'
+{
+  "agent": "codex",
+  "categories": [
+    {"id": "product/discovery", "description": "Old product discovery"},
+    {"id": "techstack", "description": "Old techstack"},
+    {"id": "web", "description": "Old web"}
+  ]
+}
+JSON
+chmod 0600 "$os_home/.config/otherskill/otherskill.config.json"
+
+run_otherskill() {
+  HOME="$os_home" XDG_CONFIG_HOME="$os_home/.config" XDG_DATA_HOME="$os_home/.local/share" \
+    AH_SRC_DIR="$os_home/dev" AH_BIN_DIR="$os_home/.local/bin" PATH="$os_stubs:$up_sysbin" \
+    "$repo/setup.sh" "$@"
+}
+
+run_otherskill --only otherskill >"$sandbox/os-cats.log" 2>&1 || { tail -8 "$sandbox/os-cats.log" >&2; exit 1; }
+jq -e --slurpfile tmpl "$repo/config/otherskill/otherskill.config.json.tmpl" '
+  (.categories | map(.id)) == (($tmpl[0].categories | map(.id)) + ["product/discovery", "techstack", "web"])
+  and (.categories[] | select(.id == "product/discovery") | .description) == "Old product discovery"
+  and (.categories[] | select(.id == "techstack") | .description) == "Old techstack"
+  and (.categories[] | select(.id == "web") | .description) == "Old web"
+  and .agent == "codex"
+' "$os_home/.config/otherskill/otherskill.config.json" >/dev/null
+run_otherskill --only otherskill >"$sandbox/os-cats-rerun.log" 2>&1
+grep -q "unchanged $os_home/.config/otherskill/otherskill.config.json" "$sandbox/os-cats-rerun.log"
+
+echo 'PASS: keyless install, keys-only rerun, no-op rerun, upgrade-failure fallback, custom cargo target-dir, category merge and secret-free doctor'

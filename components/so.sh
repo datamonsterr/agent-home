@@ -45,7 +45,7 @@ main() {
   local codex_config=${CODEX_HOME:-$HOME/.codex}/config.toml
   if ! integration_current so "$rev" ||
     { [ -f "$codex_config" ] && ! keep_config_directory_symlink "$codex_config" &&
-      ! keep_config_symlink "$codex_config" && ! grep -qs '^\[mcp_servers\.so\]' "$codex_config"; }; then
+      ! keep_config_symlink "$codex_config" && ! grep -qs '^[[:space:]]*\[mcp_servers\.so\]' "$codex_config"; }; then
     run_install "$AH_BIN_DIR/so" install --yes
     record_integration so "$rev"
   fi
