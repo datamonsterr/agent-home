@@ -500,7 +500,10 @@ bash tests/test_setup.sh || err 'setup acceptance fixtures failed'
 echo "==> 10. Validate skills-sync against an isolated bank"
 bash tests/test_skills_sync.sh || err "skills-sync fixture failed"
 
-echo "==> 11. Audit public tree for private identifiers"
+echo "==> 11. Validate installed previews and managed skill category reconciliation"
+if ! bash tests/test_dry_run_verify.sh; then err "installed preview or skill category fixture failed"; fi
+
+echo "==> 12. Audit public tree for private identifiers"
 b=$fail
 private_names='agent-home-privat[e]|duolif[y]|(^|[^[:alnum:]_])gs[m]([^[:alnum:]_]|$)|taphoa-min[i]|optimize-toke[n]|po-mento[r]|workspace-cleanup-[2]|unreviewed-agent-wor[k]'
 private_values='(^|[^[:alnum:]_.-])/home/[[:alnum:]_-]+|\.ts\.net\b|\b100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}\b'

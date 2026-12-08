@@ -37,6 +37,7 @@ verify() {
 
   home=$HOME/.agents/skills
   local core='orca-cli orchestration use-so-mcp so-cli so-config so-orca use-otherskill tokenimum orca-artifacts'
+  local allowed_extra='orca-computer-use' # provided by the Orca plugin
   for native in "$home" "$HOME/.gemini/skills" "$HOME/.claude/skills"; do
     missing=''
     for name in $core; do [ -f "$native/$name/SKILL.md" ] || missing+=" $name"; done
@@ -45,7 +46,7 @@ verify() {
   for native in "$home"/*/SKILL.md; do
     [ -f "$native" ] || continue
     name=${native%/SKILL.md}; name=${name##*/}
-    [[ " $core " == *" $name "* ]] || warn "extra shared native skill $name"
+    [[ " $core $allowed_extra " == *" $name "* ]] || warn "extra shared native skill $name"
   done
 
   if bank=$(install_env timeout 5 otherskill list --scope global --home "$HOME" 2>/dev/null); then

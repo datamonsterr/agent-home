@@ -4,7 +4,10 @@ main() {
   local dir=$AH_SRC_DIR/so rev target_dir
   rev=$(tool_field so version)
   git_checkout https://github.com/datamonsterr/so.git "$dir" "$rev"
-  if [ "$DRY_RUN" != 1 ] && [ -x "$AH_BIN_DIR/so" ] && [ "$(install_env git -C "$dir" rev-parse HEAD)" = "$rev" ] \
+  local -a git_cmd=(git)
+  if [ "$DRY_RUN" = 1 ]; then git_cmd+=(--no-optional-locks); fi
+  if [ -x "$AH_BIN_DIR/so" ] && [ -e "$dir/.git" ] &&
+    [ "$(install_env "${git_cmd[@]}" -C "$dir" rev-parse HEAD 2>/dev/null)" = "$rev" ] \
      && [ "$AH_BIN_DIR/so" -nt "$dir/.git/HEAD" ]; then
     ok "so at $rev already built"
   else

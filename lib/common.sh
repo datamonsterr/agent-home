@@ -83,7 +83,8 @@ download_verified() {
 backup() {
   local p=$1
   [ -e "$p" ] || [ -L "$p" ] || return 0
-  run mv --backup=numbered --no-target-directory -- "$p" "$p.agent-home-bak.$AH_STAMP"
+  if [ "$DRY_RUN" = 1 ]; then log "would back up $p -> $p.agent-home-bak.$AH_STAMP"; return 0; fi
+  mv --backup=numbered --no-target-directory -- "$p" "$p.agent-home-bak.$AH_STAMP"
   warn "backed up $p -> $p.agent-home-bak.$AH_STAMP"
 }
 
@@ -286,7 +287,11 @@ merge_json() {
 git_checkout() {
   local url=$1 dir=$2 ref=$3 token=${4:-} helper=${5:-} fetch_output=${6:-}
   if [ -e "$dir/.git" ]; then
-    if [ "$DRY_RUN" != 1 ]; then
+    if [ "$DRY_RUN" = 1 ]; then
+      if [[ "$ref" =~ ^[[:xdigit:]]{40}$ ]] &&
+        [ "$(install_env git --no-optional-locks -C "$dir" config --local --get-all remote.origin.url 2>/dev/null)" = "$url" ] &&
+        [ "$(install_env git --no-optional-locks -C "$dir" rev-parse HEAD 2>/dev/null)" = "${ref,,}" ]; then return 0; fi
+    else
       local origin status
       origin=$(install_env git -C "$dir" config --local --get-all remote.origin.url) || die "$dir has no configured origin"
       [ "$origin" = "$url" ] || die "$dir has a different origin; choose a clean source directory"
@@ -359,7 +364,14 @@ linux_libc() {
 install_tool() {
   local name=$1 pin check cmd current='' present=0
   pin=$(tool_field "$name" version); check=$(tool_field "$name" check)
-  if [ "$DRY_RUN" != 1 ] && [ -n "$check" ] && current=$(install_env bash -c "$check" 2>/dev/null); then
+  if [ "$DRY_RUN" = 1 ]; then
+    if [ -n "$check" ] && have "${check%% *}"; then
+      if [ -n "$pin" ]; then log "would install $name ($pin) if the installed version differs"
+      else ok "$name present"
+      fi
+      return 0
+    fi
+  elif [ -n "$check" ] && current=$(install_env bash -c "$check" 2>/dev/null); then
     present=1
     current=${current%%$'\n'*}
     if [ -z "$pin" ] || [[ "$current" == *"$pin"* ]]; then ok "$name ${pin:+$pin }already installed"; return 0; fi

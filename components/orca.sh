@@ -1,7 +1,10 @@
 # shellcheck shell=bash
 # Orca IDE (stablyai/orca): AppImage extracted to ~/.local/opt/orca, CLI linked as orca-ide.
 main() {
-  if ! at_pinned_version orca-ide; then install_orca; fi
+  if [ "$DRY_RUN" = 1 ] && have orca-ide; then
+    log "would install Orca $(tool_field orca-ide version) if the installed version differs"
+  elif ! at_pinned_version orca-ide; then install_orca
+  fi
   local skills=$HOME/.agents/skills
   if ! keep_config_directory_symlink "$skills/orca-cli/SKILL.md" &&
     ! keep_config_symlink "$skills/orca-cli" && ! keep_config_symlink "$skills/orchestration"; then

@@ -20,15 +20,59 @@ link_core_skills() {
   done
 }
 
-skills_add() {
-  local path=$1 os_cmd=()
-  shift
+skills_os_cmd() {
   if have otherskill; then os_cmd=(otherskill)
   elif [ -x "$XDG_DATA_HOME/otherskill/bin/otherskill" ]; then os_cmd=("$XDG_DATA_HOME/otherskill/bin/otherskill")
   elif [ -x "$AH_BIN_DIR/otherskill" ]; then os_cmd=("$AH_BIN_DIR/otherskill")
   else os_cmd=(bun "$AH_SRC_DIR/other-skill/otherskill.ts")
   fi
+}
+
+skills_add() {
+  local path=$1 os_cmd=()
+  shift
+  skills_os_cmd
   run_install "${os_cmd[@]}" add "$path" "$@" --home "$HOME" --scope global
+}
+
+# `otherskill add --category` only adds copies; it never removes a copy filed
+# under a category the manifest no longer lists (OtherSkill has no remove
+# command). Delete those stale copies of manifest-managed skills so the bank
+# converges to skills/manifest.json. Skills the manifest does not know are kept.
+skills_prune_stale() {
+  local m=$AH_ROOT/skills/manifest.json bank=${OTHERSKILL_BANK_PATH:-$XDG_DATA_HOME/otherskill/bank}
+  local os_cmd=() listing stale file dir parent bank_real
+  bank=${bank%/}
+  [ -d "$bank" ] || return 0
+  if FORCE=0 keep_config_directory_symlink "$bank/SKILL.md"; then return 0; fi
+  if [ "$DRY_RUN" = 1 ]; then
+    log "would check for stale manifest-managed copies in $bank"
+    return 0
+  fi
+  bank_real=$(realpath -e -- "$bank") || return 0
+  skills_os_cmd
+  if ! listing=$(install_env timeout 10 "${os_cmd[@]}" list --scope global --home "$HOME" 2>/dev/null); then
+    warn "OtherSkill bank unavailable; skipping stale category cleanup"; return 0
+  fi
+  stale=$(jq -r --slurpfile m "$m" --arg bank "$bank" '
+    ([$m[0].skills[] | select(.categories | length > 0) | {key: .name, value: .categories}] | from_entries) as $want
+    | .[] | select($want[.name] != null and (.category as $c | $want[.name] | index($c) == null))
+    | ($bank + "/" + .category + "/" + .name + "--") as $prefix
+    | .path | select(type == "string" and startswith($prefix) and endswith("/SKILL.md") and
+        (ltrimstr($prefix) | split("/") | length) == 2)
+  ' <<<"$listing" 2>/dev/null) || { warn "could not read OtherSkill bank; skipping stale category cleanup"; return 0; }
+  while IFS= read -r file; do
+    [ -f "$file" ] && [ ! -L "$file" ] || continue
+    dir=${file%/SKILL.md}
+    if [ "$(realpath -e -- "$dir")" != "$bank_real/${dir#"$bank"/}" ]; then
+      warn "skipping linked or unexpected bank path $dir"
+      continue
+    fi
+    rm -rf -- "$dir"
+    parent=${dir%/*}
+    while [ "$parent" != "$bank" ] && rmdir "$parent" 2>/dev/null; do parent=${parent%/*}; done
+    ok "removed stale bank copy ${dir#"$bank"/}"
+  done <<<"$stale"
 }
 
 main() {
@@ -88,5 +132,6 @@ main() {
     done
   done < <(jq -c '.skills[]' "$m")
   ok "$n skill installs queued"
+  skills_prune_stale
   link_core_skills
 }
