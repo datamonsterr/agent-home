@@ -4,14 +4,14 @@
 copy_skill_tree() {
   local source=$1 target=$2 file
   while IFS= read -r -d '' file; do
-    place_file "$file" "$target/${file#"$source"/}"
+    place_config_file "$file" "$target/${file#"$source"/}"
   done < <(find -H "$source" -type f ! -name .otherskill.json -print0)
 }
 
 restore_bot_skills() {
   local source=$1 dest=$2 name dir
   local bank=${OTHERSKILL_BANK_PATH:-$XDG_DATA_HOME/otherskill/bank}
-  place_file "$source/skills.txt" "$dest/skills.txt"
+  place_config_file "$source/skills.txt" "$dest/skills.txt"
   while IFS= read -r name || [ -n "$name" ]; do
     [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || continue
     if [ -f "$source/skills/$name/SKILL.md" ]; then
@@ -34,7 +34,7 @@ restore_bot_tools() {
   local src=$1 bot_name=$2 existing srv name url cmd arg
   if [ "$DRY_RUN" = 1 ]; then
     existing='{"result":{"own":[]}}'
-  elif ! existing=$(timeout 10 orca-ide --environment local bot tools --bot "$bot_name" --json 2>/dev/null); then
+  elif ! existing=$(install_env timeout 10 orca-ide --environment local bot tools --bot "$bot_name" --json 2>/dev/null); then
     warn "start Orca to restore tools for $bot_name"; return 0
   fi
   while IFS= read -r srv; do
@@ -49,9 +49,9 @@ restore_bot_tools() {
       printf -v url '%q' "$cmd"
       while IFS= read -r arg; do printf -v url '%s %q' "$url" "$arg"; done < <(jq -r '.args[]?' <<<"$srv")
     fi
-    run orca-ide --environment local bot tools add "$url" --name "$name" --bot "$bot_name" >/dev/null ||
+    run_install orca-ide --environment local bot tools add "$url" --name "$name" --bot "$bot_name" >/dev/null ||
       warn "$bot_name tool $name could not be restored"
-  done < <(render "$src" | jq -c '.servers[]')
+  done < <(if [ "$DRY_RUN" = 1 ]; then cat "$src"; else render "$src"; fi | jq -c '.servers[]')
 }
 
 restore_automations() {
@@ -63,7 +63,7 @@ restore_automations() {
     log "would restore missing Orca automations for installed bots"
     return
   fi
-  if ! known=$(timeout 10 orca-ide --environment local automations list --json 2>/dev/null); then
+  if ! known=$(install_env timeout 10 orca-ide --environment local automations list --json 2>/dev/null); then
     warn "start Orca and rerun --only orca-bots to restore automations"; return 0
   fi
   while IFS= read -r row; do
@@ -77,7 +77,7 @@ restore_automations() {
     mapfile -t args < <(jq -r '["--trigger",.rrule,"--timezone",.timezone,
       "--runs-in",.runsIn,"--results-to",.resultsTo,"--agent",.agent,
       "--missed-run-grace-minutes",(.missedRunGraceMinutes|tostring)][]' <<<"$row")
-    run orca-ide --environment local automations create --name "$name" --bot "$bot" \
+    run_install orca-ide --environment local automations create --name "$name" --bot "$bot" \
       --prompt "$(jq -r .prompt <<<"$row")" "${args[@]}" --json >/dev/null ||
       warn "could not restore Orca automation $name"
   done <<<"$rows"
@@ -92,7 +92,7 @@ main() {
       warn "create bot $bot_name (folder $bot) in Orca, then rerun --only orca-bots"
       continue
     fi
-    place_file "$src/SOUL.md" "$dest/SOUL.md"
+    place_once "$src/SOUL.md" "$dest/SOUL.md"
     if [ -d "$src/skills" ]; then copy_skill_tree "$src/skills" "$dest/skills"; fi
     restore_bot_skills "$src" "$dest"
     if [ -f "$src/otherskill.config.json.tmpl" ]; then

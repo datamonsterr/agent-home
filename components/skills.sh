@@ -15,7 +15,7 @@ link_core_skills() {
       place_link "$src" "$HOME/.claude/skills/$name"
     fi
     while IFS= read -r -d '' file; do
-      place_file "$file" "$HOME/.gemini/skills/$name/${file#"$src"/}"
+      place_config_file "$file" "$HOME/.gemini/skills/$name/${file#"$src"/}"
     done < <(find -H "$src" -type f -print0)
   done
 }
@@ -32,7 +32,7 @@ skills_add() {
   local path=$1 os_cmd=()
   shift
   skills_os_cmd
-  run "${os_cmd[@]}" add "$path" "$@" --home "$HOME" --scope global
+  run_install "${os_cmd[@]}" add "$path" "$@" --home "$HOME" --scope global
 }
 
 # `otherskill add --category` only adds copies; it never removes a copy filed
@@ -41,20 +41,33 @@ skills_add() {
 # converges to skills/manifest.json. Skills the manifest does not know are kept.
 skills_prune_stale() {
   local m=$AH_ROOT/skills/manifest.json bank=${OTHERSKILL_BANK_PATH:-$XDG_DATA_HOME/otherskill/bank}
-  local os_cmd=() listing stale file dir parent
+  local os_cmd=() listing stale file dir parent bank_real
+  bank=${bank%/}
+  [ -d "$bank" ] || return 0
+  if FORCE=0 keep_config_directory_symlink "$bank/SKILL.md"; then return 0; fi
+  if [ "$DRY_RUN" = 1 ]; then
+    log "would check for stale manifest-managed copies in $bank"
+    return 0
+  fi
+  bank_real=$(realpath -e -- "$bank") || return 0
   skills_os_cmd
-  if ! listing=$(timeout 10 "${os_cmd[@]}" list --scope global --home "$HOME" 2>/dev/null); then
+  if ! listing=$(install_env timeout 10 "${os_cmd[@]}" list --scope global --home "$HOME" 2>/dev/null); then
     warn "OtherSkill bank unavailable; skipping stale category cleanup"; return 0
   fi
-  stale=$(jq -r --slurpfile m "$m" '
+  stale=$(jq -r --slurpfile m "$m" --arg bank "$bank" '
     ([$m[0].skills[] | select(.categories | length > 0) | {key: .name, value: .categories}] | from_entries) as $want
-    | .[] | select($want[.name] != null and (.category as $c | $want[.name] | index($c) == null)) | .path
+    | .[] | select($want[.name] != null and (.category as $c | $want[.name] | index($c) == null))
+    | ($bank + "/" + .category + "/" + .name + "--") as $prefix
+    | .path | select(type == "string" and startswith($prefix) and endswith("/SKILL.md") and
+        (ltrimstr($prefix) | split("/") | length) == 2)
   ' <<<"$listing" 2>/dev/null) || { warn "could not read OtherSkill bank; skipping stale category cleanup"; return 0; }
   while IFS= read -r file; do
-    [ -n "$file" ] || continue
+    [ -f "$file" ] && [ ! -L "$file" ] || continue
     dir=${file%/SKILL.md}
-    case "$dir" in "$bank"/*/*--*) ;; *) warn "not pruning unexpected bank path $dir"; continue ;; esac
-    if [ "$DRY_RUN" = 1 ]; then log "would remove stale bank copy ${dir#"$bank"/}"; continue; fi
+    if [ "$(realpath -e -- "$dir")" != "$bank_real/${dir#"$bank"/}" ]; then
+      warn "skipping linked or unexpected bank path $dir"
+      continue
+    fi
     rm -rf -- "$dir"
     parent=${dir%/*}
     while [ "$parent" != "$bank" ] && rmdir "$parent" 2>/dev/null; do parent=${parent%/*}; done
@@ -84,7 +97,7 @@ main() {
             [ -n "$_SKILLS_CACHE_DIR" ] || _SKILLS_CACHE_DIR=$(mktemp -d)
             path=$_SKILLS_CACHE_DIR/$name
             mkdir -p "$path"
-            orca-ide skills get "$name" --full --json | jq -er '.markdown' >"$path/SKILL.md"
+            install_env orca-ide skills get "$name" --full --json | jq -er '.markdown' >"$path/SKILL.md"
             skills_add "$path" --category "$c"
           fi
           ;;
@@ -100,16 +113,16 @@ main() {
               repo_dir="$_SKILLS_CACHE_DIR/repo-$repo_idx"
             fi
             run mkdir -p "$repo_dir"
-            run git -C "$repo_dir" init --quiet
-            run git -C "$repo_dir" fetch --quiet --depth 1 "$upstream" "$ref"
-            run git -C "$repo_dir" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
+            run_install git -C "$repo_dir" init --quiet
+            run_install git -C "$repo_dir" fetch --quiet --depth 1 "$upstream" "$ref"
+            run_install git -C "$repo_dir" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
             fetched_repos[$key]=$repo_dir
           fi
           src_path=${fetched_repos[$key]}
           [ -n "$subpath" ] && src_path="$src_path/$subpath"
           if [ "$DRY_RUN" != 1 ] && [ -n "$subpath" ] && [ -d "$src_path" ]; then
             for lf in LICENSE LICENSE.txt LICENSE.md NOTICE NOTICE.txt; do
-              [ -f "${fetched_repos[$key]}/$lf" ] && [ ! -f "$src_path/$lf" ] && cp "${fetched_repos[$key]}/$lf" "$src_path/$lf"
+              [ -f "${fetched_repos[$key]}/$lf" ] && [ ! -f "$src_path/$lf" ] && run_install cp "${fetched_repos[$key]}/$lf" "$src_path/$lf"
             done
           fi
           skills_add "$src_path" --category "$c" ;;

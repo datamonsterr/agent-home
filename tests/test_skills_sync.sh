@@ -24,8 +24,8 @@ while [ "$#" -gt 0 ]; do
   esac
   shift 2
 done
-[ "$bank" = "$TEST_BANK" ]
-printf '%s\n' "${categories[*]}" >>"$TEST_CALLS"
+[ "$bank" = "${HOME%/home}/test bank" ]
+printf '%s\n' "${categories[*]}" >>"${HOME%/home}/calls"
 for category in "${categories[@]}"; do
   dst="$bank/$category/${src##*/}--stub"
   rm -rf "$dst"
@@ -38,7 +38,6 @@ chmod +x "$fixture/bin/otherskill"
 
 sync() {
   env -i PATH="$fixture/bin:$PATH" HOME="$fixture/home" TMPDIR="$fixture/tmp" \
-    TEST_CALLS="$calls" TEST_BANK="$bank" \
     "$root/bin/skills-sync" --bank-dir "$bank" --only gpu-cv-research "$@"
 }
 

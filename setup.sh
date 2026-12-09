@@ -1,82 +1,28 @@
-#!/usr/bin/env bash
-# agent-home bootstrap: install the coding-agent toolchain and restore its config.
-# Usage: ./setup.sh [--dry-run] [--only a,b] [--skip a,b] [--force] [--list]
+#!/bin/bash -p
+# agent-home bootstrap: start setup with an explicit environment.
+set +x
 set -euo pipefail
 
-AH_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-export AH_ROOT
+entry=${BASH_SOURCE[0]}
+case "$entry" in */*) ;; *) entry=./$entry ;; esac
+lib=${entry%/*}/lib
+# shellcheck source=lib/setup-env.sh
+. "$lib/setup-env.sh"
 
-# Order matters: later components use tools installed by earlier ones.
-DEFAULT_COMPONENTS=(prereqs agents orca configs so tokenimum tokimi otherskill skills mcp orca-bots services extras)
-OPTIONAL_COMPONENTS=(backup tts)
-
-usage() {
-  cat <<EOF
-Usage: ./setup.sh [options]
-
-  --dry-run         Print every action; change nothing.
-  --verify          Inspect the installation and report warnings without applying setup.
-  --only a,b        Run only these components (may include optional ones).
-  --skip a,b        Skip these components.
-  --force           Overwrite tool-managed files (e.g. ~/.codex/config.toml) after backing them up.
-  --list            List components and exit.
-  -h, --help        This help.
-
-Default components: ${DEFAULT_COMPONENTS[*]}
-Optional (only via --only): ${OPTIONAL_COMPONENTS[*]}
-
-Secrets are read from ./.env (see .env.example) or the environment.
-Existing files are never overwritten without a *.agent-home-bak.<timestamp> backup.
-EOF
-}
-
-DRY_RUN=0 FORCE=0 VERIFY=0 ONLY='' SKIP=''
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --dry-run) DRY_RUN=1 ;;
-    --verify) VERIFY=1 ;;
-    --force) FORCE=1 ;;
-    --only) ONLY=${2:?--only needs a value}; shift ;;
-    --only=*) ONLY=${1#*=} ;;
-    --skip) SKIP=${2:?--skip needs a value}; shift ;;
-    --skip=*) SKIP=${1#*=} ;;
-    --list) printf '%s\n' "${DEFAULT_COMPONENTS[@]}" "${OPTIONAL_COMPONENTS[@]/%/ (optional)}"; exit 0 ;;
-    -h|--help) usage; exit 0 ;;
-    *) echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
-  esac
+# Clear all inherited exports, including names Bash cannot unset. Transfer
+# only supported inputs over a descriptor, so values never become arguments.
+# shellcheck disable=SC2016
+exec -c "$BASH" --noprofile --norc -euo pipefail -c '
+  . "$1"
   shift
-done
-export DRY_RUN FORCE
-
-# shellcheck source=lib/common.sh
-. "$AH_ROOT/lib/common.sh"
-load_env
-if [ "$VERIFY" = 1 ]; then
-  # shellcheck source=lib/verify.sh
-  . "$AH_ROOT/lib/verify.sh"
-  verify
-  exit
-fi
-
-in_list() { case ",$2," in *",$1,"*) return 0 ;; esac; return 1; }
-
-selected=()
-if [ -n "$ONLY" ]; then
-  IFS=, read -ra want <<<"$ONLY"
-  for c in "${DEFAULT_COMPONENTS[@]}" "${OPTIONAL_COMPONENTS[@]}"; do
-    in_list "$c" "$ONLY" && selected+=("$c")
+  while IFS= read -r -d "" name <&3 && IFS= read -r -d "" value <&3; do
+    printf -v "$name" "%s" "$value"
+    case " ${AH_RUNTIME_VARS[*]} " in *" $name "*) export "$name" ;; esac
   done
-  for c in "${want[@]}"; do [ -f "$AH_ROOT/components/$c.sh" ] || die "unknown component: $c"; done
-else
-  selected=("${DEFAULT_COMPONENTS[@]}")
-fi
-
-[ "$DRY_RUN" = 1 ] && log "dry run: nothing will be changed"
-for c in "${selected[@]}"; do
-  in_list "$c" "$SKIP" && { log "skip $c"; continue; }
-  log "component: $c"
-  # Each component runs in a subshell so its functions and variables stay local.
-  # shellcheck disable=SC1090
-  ( . "$AH_ROOT/components/$c.sh"; main )
-done
-log "done"
+  exec 3<&-
+  . "$@"
+' "$entry" "$lib/setup-env.sh" "$lib/setup-main.sh" "$@" 3< <(
+  for name in "${AH_RUNTIME_VARS[@]}" $AH_SECRET_VARS $AH_SETUP_OPTIONS AH_STAMP; do
+    if [[ -v $name ]]; then printf '%s\0%s\0' "$name" "${!name}"; fi
+  done
+)

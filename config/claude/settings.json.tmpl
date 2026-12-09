@@ -3,19 +3,6 @@
     "TMPDIR": "${HOME}/.cache/tmp",
     "CLAUDE_CODE_TMPDIR": "${HOME}/.cache/tmp"
   },
-  "permissions": {
-    "allow": [
-      "Bash",
-      "Edit",
-      "Write",
-      "Read",
-      "WebFetch",
-      "WebSearch",
-      "Task",
-      "TodoWrite",
-      "mcp__so"
-    ]
-  },
   "model": "opus",
   "worktree": {
     "baseRef": "fresh"
@@ -68,24 +55,7 @@
   "theme": "auto",
   "preferredNotifChannel": "notifications_disabled",
   "switchModelsOnFlag": false,
-  "remoteControlAtStartup": true,
-  "crossSessionInbound": "accept",
   "inputNeededNotifEnabled": true,
   "agentPushNotifEnabled": true,
-  "voiceEnabled": false,
-  "permissionMode": "acceptEdits",
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "${HOME}/.claude/hooks/mem-admission.sh",
-            "timeout": 5
-          }
-        ]
-      }
-    ]
-  }
+  "voiceEnabled": false
 }

@@ -132,7 +132,7 @@ done < <(jq -r --slurpfile cfg config/otherskill/otherskill.config.json.tmpl '
 # Restricted Remotion skill must not be vendored
 [ ! -d "skills/bank/remotion-best-practices" ] || err "remotion-best-practices must not be vendored under skills/bank/"
 # Retired skills must not be restored or advertised by the repository.
-if git grep -nFi 'colab-gpu' -- README.md docs manifest skills components config .github; then
+if git grep --no-index --exclude-standard -IlFi 'colab-gpu' -- README.md docs manifest skills components config .github; then
   err "repository still references the retired GPU skill"
 elif [ "$?" -ne 1 ]; then
   err "could not scan for references to the retired GPU skill"
@@ -161,12 +161,8 @@ for target in \
   "$tmp_home/.gemini/GEMINI.md"; do
   [ -e "$target" ] && err "setup.sh --dry-run wrote target path: $target"
 done
+[ -z "$(find "$tmp_home" -mindepth 1 -print -quit)" ] || err "setup.sh --dry-run wrote to HOME"
 [ "$fail" -eq "$before_fail" ] && pass "setup.sh --dry-run succeeded cleanly without writing target configs"
-# Read-only `check` commands (opencode, rclone, gh, cargo via rustup) may
-# initialise their own state dirs; setup itself must write nothing else.
-unexpected=$(find "$tmp_home" -mindepth 1 \( -path "$tmp_home/.rustup" -o -path "$tmp_home/.cargo" -o -path '*/opencode' -o -path '*/rclone' -o -path "$tmp_home/.local/state/gh" \) -prune -o -print |
-  grep -Ev "^$tmp_home/(\.config|\.local|\.local/share|\.local/state)$" || true)
-[ -z "$unexpected" ] || err "setup.sh --dry-run wrote to HOME: $unexpected"
 
 echo "==> 7. Validate components/skills.sh pinned-SHA fetch behavior (regression check)"
 b=$fail
@@ -349,31 +345,189 @@ jq -e '[.fallback[]? | select(.provider == "cloudflare")] | length == 0' "$os_de
 rm -rf "$os_root"
 [ "$fail" -eq "$b" ] && pass "OtherSkill manifest pin and config placement behave cleanly"
 
-echo "==> 9. Validate skills-sync against an isolated bank"
+echo "==> 9. Validate checkout, installation and backup safety"
+b=$fail
+safe_root=$(mktemp -d)
+if ! env -i PATH=/usr/bin:/bin HOME="$safe_root" AH_ROOT="$ROOT" bash -seu -o pipefail -s "$safe_root" <<'FIXTURE'
+. "$AH_ROOT/lib/common.sh"
+work=$1
+upstream=$work/upstream
+git init -q -b main "$upstream"
+printf '%s\n' version > "$upstream/source.txt"
+git -C "$upstream" add source.txt
+git -C "$upstream" -c user.name=Fixture -c user.email=fixture@example.invalid commit -q -m initial
+pin=$(git -C "$upstream" rev-parse HEAD)
+mkdir "$work/unmanaged"
+printf '%s\n' local > "$work/unmanaged/local.txt"
+if (git_checkout "$upstream" "$work/unmanaged" "$pin"); then
+  echo 'accepted an unmanaged nonempty source directory' >&2
+  exit 1
+fi
+test ! -e "$work/unmanaged/.git"
+if (git_checkout "$upstream" "$work/checkout" missing-ref); then
+  echo 'accepted an unavailable source revision' >&2
+  exit 1
+fi
+git_checkout "$upstream" "$work/checkout" "$pin"
+test "$(git -C "$work/checkout" rev-parse HEAD)" = "$pin"
+test -f "$work/checkout/source.txt"
+if (git_checkout "$work/other" "$work/checkout" "$pin"); then
+  echo 'accepted a checkout from a different origin' >&2
+  exit 1
+fi
+printf 'local file\n' > "$work/checkout/local.txt"
+if (git_checkout "$upstream" "$work/checkout" "$pin"); then
+  echo 'accepted a dirty source checkout' >&2
+  exit 1
+fi
+test -f "$work/checkout/local.txt"
+for version in first second; do
+  printf '%s\n' "$version" > "$work/config"
+  backup "$work/config"
+done
+grep -qx first "$work"/config.agent-home-bak.*
+grep -qx second "$work"/config.agent-home-bak.*
+export OPENROUTER_API_KEY=fixture-value
+printf '%s\n' 'CONTEXT7_API_KEY=fixture-context' > "$work/setup.env"
+printf '\r\n  \r\n%s\r\n' 'TYPESAFE_API_KEY=fixture-typesafe' >> "$work/setup.env"
+printf '%s\n' '${CONTEXT7_API_KEY}' > "$work/template"
+load_env "$work/setup.env"
+bash -c 'test -z "${OPENROUTER_API_KEY+x}${CONTEXT7_API_KEY+x}"'
+test "$(render "$work/template")" = fixture-context
+test "$TYPESAFE_API_KEY" = fixture-typesafe
+run_sh 'test -z "${OPENROUTER_API_KEY+x}"'
+(
+  # shellcheck source=components/mcp.sh
+  . "$AH_ROOT/components/mcp.sh"
+  CONTEXT7_API_KEY=fixture-context7
+  OPENROUTER_API_KEY=fixture-openrouter
+  mkdir -p "$work/claude-bin"
+  cat >"$work/claude-bin/claude" <<'CLAUDE'
+#!/bin/bash
+if [ "$2" = list ]; then exit 0; fi
+printf '%s\n' "$@" >>"$HOME/claude-argv"
+CLAUDE
+  chmod +x "$work/claude-bin/claude"
+  export PATH="$work/claude-bin:$PATH"
+  main
+  grep -Fxq 'CONTEXT7_API_KEY: ${CONTEXT7_API_KEY}' "$work/claude-argv"
+  grep -Fxq 'Authorization: Bearer ${OPENROUTER_API_KEY}' "$work/claude-argv"
+  ! grep -Fq 'fixture-' "$work/claude-argv"
+)
+(
+  export XDG_RUNTIME_DIR="$work/memory-runtime"
+  # Load the functions without starting the daemon or signaling a process.
+  # shellcheck disable=SC1090
+  . <(sed '/^# On start,/,$d' "$AH_ROOT/bin/mem-guard")
+  tr() { printf 'fixture-private-argv'; }
+  tree_rss_mb() { printf '300'; }
+  start_time() { printf '1'; }
+  descendants() { :; }
+  kill() { :; }
+  notify() { printf '%s\n' "$3"; }
+  notice=$(freeze "$BASHPID")
+  if grep -Fq 'fixture-private-argv' <<< "$notice"; then
+    echo 'included process arguments in the memory guard notification' >&2
+    exit 1
+  fi
+)
+if run_sh 'false | true'; then
+  echo 'installer pipeline ignored a failing command' >&2
+  exit 1
+fi
+write_secret_env "$work/secret.env" OPENROUTER_API_KEY
+chmod 644 "$work/secret.env"
+write_secret_env "$work/secret.env" OPENROUTER_API_KEY
+test "$(stat -c '%a' "$work/secret.env")" = 600
+
+tool_field() {
+  case "$2" in
+    check) echo 'false' ;;
+    install|arch) echo 'sudo true' ;;
+  esac
+}
+mkdir -p "$HOME/.local/bin"
+printf '%s\n' '#!/bin/bash' '[ "$1" = true ]' >"$HOME/.local/bin/sudo"
+chmod +x "$HOME/.local/bin/sudo"
+if (ALLOW_SYSTEM_PACKAGES=0; install_tool curl-fixture); then
+  echo 'allowed system package installation by default' >&2
+  exit 1
+fi
+ALLOW_SYSTEM_PACKAGES=1 install_tool curl-fixture
+
+mkdir -p "$HOME/.codex" "$HOME/.local/bin"
+printf '%s\n' '#!/bin/bash' 'printf "%s\n" "$@" >> "$HOME/restic.log"' > "$HOME/.local/bin/restic"
+chmod +x "$HOME/.local/bin/restic"
+export PATH="$HOME/.local/bin:$PATH"
+export RESTIC_PASSWORD_FILE="$work/password" RESTIC_LOCAL_REPO="$work/restic"
+if bash "$AH_ROOT/bin/agent-backup"; then
+  echo 'reported success without a backup scope' >&2
+  exit 1
+fi
+test ! -e "$HOME/restic.log"
+printf '%s\n' "$work/template" > "$work/backup-paths"
+BACKUP_PATHS_FILE="$work/backup-paths" bash "$AH_ROOT/bin/agent-backup"
+grep -Fxq "$work/template" "$HOME/restic.log"
+if grep -Fxq '**/*.log' "$HOME/restic.log"; then
+  echo 'applied agent-state exclusions to explicitly selected paths' >&2
+  exit 1
+fi
+if grep -Fxq "$HOME/.codex" "$HOME/restic.log"; then
+  echo 'included authenticated state in selected-path backup' >&2
+  exit 1
+fi
+BACKUP_INCLUDE_AGENT_STATE=1 bash "$AH_ROOT/bin/agent-backup"
+grep -Fxq "$HOME/.codex" "$HOME/restic.log"
+
+bash "$AH_ROOT/setup.sh" --only configs >/dev/null
+grep -Fxq 'approval_policy = "on-request"' "$HOME/.codex/config.toml"
+grep -Fxq 'sandbox_mode = "workspace-write"' "$HOME/.codex/config.toml"
+jq -e 'has("permissions") or has("remoteControlAtStartup") or has("crossSessionInbound") | not' "$HOME/.claude/settings.json" >/dev/null
+jq -e '.toolPermission == null and .permissions == null and .trustedWorkspaces == null' "$HOME/.gemini/antigravity-cli/settings.json" >/dev/null
+jq -e '.permissions[0].effect == "ask"' "$HOME/.config/opencode/opencode.json" >/dev/null
+printf '%s\n' '{"permission":"deny","custom":true}' > "$HOME/.config/opencode/opencode.json"
+bash "$AH_ROOT/setup.sh" --only configs >/dev/null
+jq -e '.permission == "deny" and (.permissions | not) and .custom == true' "$HOME/.config/opencode/opencode.json" >/dev/null
+FIXTURE
+then
+  err "checkout, installer, backup or secret-file fixture failed"
+fi
+rm -rf "$safe_root"
+[ "$fail" -eq "$b" ] && pass "checkouts, installer environment, backups and secret modes behave safely"
+
+bash tests/test_setup.sh || err 'setup acceptance fixtures failed'
+
+echo "==> 10. Validate skills-sync against an isolated bank"
 bash tests/test_skills_sync.sh || err "skills-sync fixture failed"
 
-echo "==> 10. Audit public tree for private identifiers"
+echo "==> 11. Validate installed previews and managed skill category reconciliation"
+if ! bash tests/test_dry_run_verify.sh; then err "installed preview or skill category fixture failed"; fi
+
+echo "==> 12. Validate the setup entry environment"
+if ! bash tests/test_setup_environment.sh; then err "setup entry environment fixture failed"; fi
+
+echo "==> 13. Audit public tree for private identifiers"
 b=$fail
 private_names='agent-home-privat[e]|duolif[y]|(^|[^[:alnum:]_])gs[m]([^[:alnum:]_]|$)|taphoa-min[i]|optimize-toke[n]|po-mento[r]|workspace-cleanup-[2]|unreviewed-agent-wor[k]'
 private_values='(^|[^[:alnum:]_.-])/home/[[:alnum:]_-]+|\.ts\.net\b|\b100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}\b'
 private_values+='|(CLOUDFLARE_ACCOUNT_ID|["]accountId["])[[:blank:]]*[:=][[:blank:]]*["]?([[:xdigit:]]{32})\b|/accounts/[[:xdigit:]]{32}\b'
-if git grep -Iil --untracked -E "$private_names|$private_values" -- .; then
+if git grep --no-index --exclude-standard -Iil -E "$private_names|$private_values" -- .; then
   err "private project, bot, host or account data found"
 elif [ "$?" -ne 1 ]; then
   err "could not scan for private project, bot, host and account data"
 fi
-if git ls-files --cached --others --exclude-standard | grep -iE "$private_names"; then
+if find . -name .git -prune -o -type f -print | grep -iE "$private_names"; then
   err "private project or bot identifier found in a path"
 fi
 
 contact_pattern='datamonster[r]|[[:alnum:]_.%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}'
-if candidates=$(git grep -Iin --untracked -E "$contact_pattern" -- .); then
+if candidates=$(git grep --no-index --exclude-standard -Iin -E "$contact_pattern" -- .); then
   # Keep exact public project links, upstream license credits and reserved example addresses.
   unexpected=$(sed -E \
     -e '/^LICENSE:[0-9]+:Copyright \(c\) 2026 datamonste[r]r$/d' \
     -e 's#https://github\.com/datamonste[r]r/(agent-home|so|other-skill|tokenimum)(\.git)?([^[:alnum:]_./-]|$)#\3#g' \
-    -e 's#https://raw\.githubusercontent\.com/datamonste[r]r/tokenimum/main/install\.sh([^[:alnum:]_./-]|$)#\1#g' \
-    -e 's#[[:alnum:]_.%+-]+@example\.(com|net|org)\b##g' \
+    -e 's#https://raw\.githubusercontent\.com/datamonste[r]r/tokenimum/(main|[[:xdigit:]]{40})/install\.sh([^[:alnum:]_./-]|$)#\2#g' \
+    -e 's#[[:alnum:]_.%+-]+@example\.(com|net|org|invalid)\b##g' \
     -e '/^skills\/bank\/ui-styling\/canvas-fonts\/[^:]+-OFL\.txt:/d' \
     -e '/^skills\/bank\/design-system\/scripts\/generate-slide\.py:/s/hello[@]claudekit\.ai//g' \
     <<<"$candidates" | grep -iE "$contact_pattern" | cut -d: -f1,2 || true)

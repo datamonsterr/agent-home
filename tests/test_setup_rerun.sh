@@ -8,10 +8,11 @@ export HOME=$sandbox/home
 export XDG_CONFIG_HOME=$HOME/.config XDG_DATA_HOME=$HOME/.local/share
 export AH_SRC_DIR=$HOME/dev AH_BIN_DIR=$HOME/.local/bin
 export MUTATIONS=$sandbox/mutations MANIFEST=$root/manifest/tools.json
+export TMPDIR=$sandbox/tmp
 unset CODEX_HOME OTHERSKILL_CONFIG OTHERSKILL_BANK_PATH TOKIMI_REPO TOKIMI_REF ORCA_AUTOMATIONS_FILE
 unset CONTEXT7_API_KEY OPENROUTER_API_KEY TYPESAFE_API_KEY OXIONAI_API_KEY CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN
 repo=$sandbox/repo
-mkdir -p "$repo" "$sandbox/stubs" "$sandbox/units" "$AH_BIN_DIR"
+mkdir -p "$repo" "$sandbox/stubs" "$sandbox/units" "$TMPDIR" "$AH_BIN_DIR"
 cp -R "$root"/{setup.sh,bin,components,config,lib,manifest,skills,systemd} "$repo/"
 export PATH=$sandbox/stubs:/usr/bin:/bin
 
@@ -19,19 +20,48 @@ cat >"$sandbox/stubs/dispatch" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
 name=${0##*/}
+MUTATIONS=${TMPDIR%/tmp}/mutations
+MANIFEST=$AH_ROOT/manifest/tools.json
 case "$name" in
   curl|sudo|npm|pnpm|cargo) echo "unexpected installer/network attempt: $name" >&2; exit 1 ;;
   git)
-    [[ "$1" = -C && "$3" = rev-parse ]]
+    test "$1" = -C
     case "${2##*/}" in other-skill) tool=otherskill ;; *) tool=${2##*/} ;; esac
-    if [ "$tool" = tokimi ]; then printf '%s\n' "$TOKIMI_REF"
-    else jq -er --arg t "$tool" '.tools[]|select(.name==$t)|.version' "$MANIFEST"; fi
-    ;;
+    case "$3" in
+      config)
+        if [ "$tool" = tokimi ]; then printf '%s\n' 'https://example.com/tokimi.git'
+        else jq -er --arg t "$tool" '.tools[]|select(.name==$t)|.repo' "$MANIFEST" | sed 's/\.git$//;s/$/.git/'; fi
+        ;;
+      rev-parse)
+        if [ "$tool" = tokimi ]; then printf '%s\n' 0123456789abcdef0123456789abcdef01234567
+        else jq -er --arg t "$tool" '.tools[]|select(.name==$t)|.version' "$MANIFEST"; fi
+        ;;
+      status|fetch|checkout) ;;
+      *) exit 1 ;;
+    esac ;;
   node)
+    if [ "$2" = --list ]; then
+      printf '  ✓ Claude Code\n  ✓ Codex CLI\n  ✓ OpenCode\n'
+      exit 0
+    fi
     printf 'tokimi hooks\n' >>"$MUTATIONS"
     mkdir -p "$XDG_CONFIG_HOME/opencode/plugins/tokimi"
-    touch "$XDG_CONFIG_HOME/opencode/plugins/tokimi/index.js"
+    touch "$XDG_CONFIG_HOME/opencode/plugins/tokimi/setup.cjs"
     ;;
+  claude)
+    file=$HOME/.claude.json
+    case "$2" in
+      list) if [ -f "$file" ]; then jq -r '.mcpServers|keys[]' "$file"; fi ;;
+      add)
+        test "$3 $4 $5 $6 $9" = '--scope user --transport http --header'
+        [ -s "$file" ] || printf '{}\n' >"$file"
+        header=${10}
+        jq --arg name "$7" --arg url "$8" --arg nameOfHeader "${header%%:*}" --arg value "${header#*: }" '
+          .mcpServers[$name] = {type:"http",url:$url,headers:{($nameOfHeader):$value}}' "$file" >"$file.tmp"
+        mv "$file.tmp" "$file"
+        ;;
+      *) exit 1 ;;
+    esac ;;
   bun)
     printf 'bun %s\n' "$1" >>"$MUTATIONS"
     if [ "$1" != install ]; then
@@ -88,14 +118,15 @@ case "$name" in
 esac
 STUB
 chmod +x "$sandbox/stubs/dispatch"
-for tool in git curl sudo npm pnpm cargo node bun tkm systemctl orca-ide; do
+for tool in git curl sudo npm pnpm cargo node bun tkm systemctl orca-ide claude; do
   ln -s dispatch "$sandbox/stubs/$tool"
 done
 mkdir -p "$AH_SRC_DIR/so/.git" "$AH_SRC_DIR/so/integrations/orca/skills/so-orca" \
-  "$AH_SRC_DIR/tokimi/.agents/rules" "$HOME/.orca/bots/workspace-cleanup"
+  "$AH_SRC_DIR/tokimi/.agents/rules" "$AH_SRC_DIR/tokimi/hooks" "$AH_SRC_DIR/tokimi/.git" "$AH_SRC_DIR/other-skill/.git" "$HOME/.orca/bots/workspace-cleanup"
 printf 'fixture\n' >"$AH_SRC_DIR/so/.git/HEAD"
 printf 'fixture\n' >"$AH_SRC_DIR/so/integrations/orca/skills/so-orca/SKILL.md"
 printf 'fixture\n' >"$AH_SRC_DIR/tokimi/.agents/rules/tokimi.md"
+printf '// fixture\n' >"$AH_SRC_DIR/tokimi/hooks/tokimi-run.js"
 cp "$sandbox/stubs/dispatch" "$AH_BIN_DIR/so"
 touch -d '1 minute ago' "$AH_SRC_DIR/so/.git/HEAD"
 
@@ -144,8 +175,8 @@ cmp "$sandbox/current-mutations" "$sandbox/prior-mutations"
 stat -c '%y' "$HOME/.claude/settings.json" "$HOME/.gemini/config/hooks.json" \
   "$XDG_CONFIG_HOME/systemd/user/"* "$XDG_CONFIG_HOME/so/config.toml" >"$sandbox/post-key-static"
 cmp "$sandbox/pre-key-static" "$sandbox/post-key-static"
-jq -e '.mcpServers.context7.headers.CONTEXT7_API_KEY == "fixture-context" and
-  .mcpServers.openrouter.headers.Authorization == "Bearer fixture-router"' "$HOME/.claude.json" >/dev/null
+jq -e '.mcpServers.context7.headers.CONTEXT7_API_KEY == "${CONTEXT7_API_KEY}" and
+  .mcpServers.openrouter.headers.Authorization == "Bearer ${OPENROUTER_API_KEY}"' "$HOME/.claude.json" >/dev/null
 jq -e '.mcpServers.context7.headers.CONTEXT7_API_KEY == "fixture-context"' "$HOME/.gemini/config/mcp_config.json" >/dev/null
 jq -e '.mcp.servers.context7.headers.CONTEXT7_API_KEY == "fixture-context" and
   .mcp.servers.so.command == ["so","mcp"] and .mcp.so == null' "$XDG_CONFIG_HOME/opencode/opencode.json" >/dev/null
@@ -182,6 +213,7 @@ for cmd in awk basename bash cat chmod cmp cp cut date dirname env envsubst find
 done
 claude_pin=$(jq -er '.tools[]|select(.name=="claude")|.version' "$MANIFEST")
 codex_pin=$(jq -er '.tools[]|select(.name=="codex")|.version' "$MANIFEST")
+agy_pin=$(jq -er '.tools[]|select(.name=="agy")|.version' "$MANIFEST")
 opencode_pin=$(jq -er '.tools[]|select(.name=="opencode")|.version' "$MANIFEST")
 cat >"$up_stubs/curl" <<'STUB'
 #!/usr/bin/env bash
@@ -221,6 +253,8 @@ run_agents() {
 run_agents --only agents,configs >"$sandbox/upgrade-warn.log" 2>&1
 grep -Fq "warn claude upgrade to $claude_pin failed; keeping 0.0.1-old (Claude Code)" "$sandbox/upgrade-warn.log"
 grep -Fq "warn codex upgrade to $codex_pin failed; keeping codex-cli 0.0.1-old" "$sandbox/upgrade-warn.log"
+grep -Fq "warn agy upgrade to $agy_pin failed; keeping agy 1.0.0" "$sandbox/upgrade-warn.log" ||
+  { grep -E 'agy|verify' "$sandbox/upgrade-warn.log" >&2; exit 1; }
 test -f "$up_home/.claude/settings.json"
 
 rm -f "$up_home/.local/bin/codex" "$up_home/.claude/settings.json"
@@ -251,8 +285,13 @@ printf 'fixture\n' >"$so_home/dev/so/integrations/orca/skills/so-orca/SKILL.md"
 cat >"$so_stubs/git" <<STUB
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "\$1" = -C && "\$3" = rev-parse ]]
-echo '$so_rev'
+test "\$1" = -C
+case "\$3" in
+  config) printf '%s\\n' 'https://github.com/datamonsterr/so.git' ;;
+  status) ;;
+  rev-parse) echo '$so_rev' ;;
+  *) exit 1 ;;
+esac
 STUB
 cat >"$so_stubs/pnpm" <<'STUB'
 #!/usr/bin/env bash
@@ -272,6 +311,7 @@ BIN
     chmod +x "$so_target/release/so"
     ;;
   metadata)
+    touch "$sandbox/metadata-called"
     [[ "\$*" == *"--format-version 1"* && "\$*" == *"--no-deps"* && "\$*" == *"--manifest-path $so_home/dev/so/Cargo.toml"* ]]
     printf '{"target_directory":"%s"}\n' "$so_target"
     ;;
@@ -291,8 +331,10 @@ run_so() {
 }
 
 run_so --only so --dry-run >"$sandbox/so-target-dry.log" 2>&1
-grep -Fq "install -Dm755 $so_target/release/so $so_home/.local/bin/so" "$sandbox/so-target-dry.log"
+grep -Fq 'would resolve the Cargo target directory during setup' "$sandbox/so-target-dry.log"
+grep -Fq "install -Dm755 $so_home/dev/so/target/release/so $so_home/.local/bin/so" "$sandbox/so-target-dry.log"
 test ! -e "$so_home/.local/bin/so"
+test ! -e "$sandbox/metadata-called"
 
 HOME="$sandbox/so-dry-empty" XDG_CONFIG_HOME="$sandbox/so-dry-empty/.config" \
   XDG_DATA_HOME="$sandbox/so-dry-empty/.local/share" \
@@ -301,7 +343,8 @@ HOME="$sandbox/so-dry-empty" XDG_CONFIG_HOME="$sandbox/so-dry-empty/.config" \
 grep -Fq "install -Dm755 $sandbox/so-dry-empty/dev/so/target/release/so $sandbox/so-dry-empty/.local/bin/so" "$sandbox/so-empty-dry.log"
 test ! -e "$sandbox/so-dry-empty"
 
-run_so --only so >"$sandbox/so-target.log" 2>&1
+run_so --only so >"$sandbox/so-target.log" 2>&1 || { tail -8 "$sandbox/so-target.log" >&2; exit 1; }
+test -e "$sandbox/metadata-called"
 test -x "$so_home/.local/bin/so"
 cmp "$so_target/release/so" "$so_home/.local/bin/so"
 test ! -e "$so_home/dev/so/target"
@@ -316,8 +359,13 @@ printf 'fixture\n' >"$os_home/dev/other-skill/.git/HEAD"
 cat >"$os_stubs/git" <<STUB
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "\$1" = -C && "\$3" = rev-parse ]]
-echo '$os_rev'
+test "\$1" = -C
+case "\$3" in
+  config) printf '%s\\n' 'https://github.com/datamonsterr/other-skill.git' ;;
+  status) test "\$4" = --porcelain ;;
+  rev-parse) echo '$os_rev' ;;
+  *) exit 1 ;;
+esac
 STUB
 cat >"$os_stubs/bun" <<'STUB'
 #!/usr/bin/env bash
@@ -346,7 +394,7 @@ run_otherskill() {
     "$repo/setup.sh" "$@"
 }
 
-run_otherskill --only otherskill >"$sandbox/os-cats.log" 2>&1
+run_otherskill --only otherskill >"$sandbox/os-cats.log" 2>&1 || { tail -8 "$sandbox/os-cats.log" >&2; exit 1; }
 jq -e --slurpfile tmpl "$repo/config/otherskill/otherskill.config.json.tmpl" '
   (.categories | map(.id)) == (($tmpl[0].categories | map(.id)) + ["product/discovery", "techstack", "web"])
   and (.categories[] | select(.id == "product/discovery") | .description) == "Old product discovery"

@@ -21,9 +21,9 @@ CALM_HOLD=${CALM_HOLD:-30}
 # Top-level commands whose whole process tree gets frozen, youngest first.
 HEAVY_RE=${HEAVY_RE:-'^(cargo|rustc|npm|pnpm|bun|node|python3?|pytest|playwright|chrome|chrome-headless|go|tsc|vite|next-server)$'}
 
-STATE_DIR="${XDG_RUNTIME_DIR:-/tmp}/mem-guard"
+STATE_DIR="${XDG_RUNTIME_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}}/mem-guard"
 FROZEN="$STATE_DIR/frozen"
-mkdir -p "$STATE_DIR"; touch "$FROZEN"
+( umask 077; mkdir -p "$STATE_DIR"; touch "$FROZEN" )
 HOST=$(cat /proc/sys/kernel/hostname)
 
 # Local desktop + journal only; remote alerting is Beszel's job.
@@ -73,14 +73,13 @@ pick_target() {
 }
 
 freeze() {
-  local pid=$1 rss cmd desc=()
+  local pid=$1 rss desc=()
   rss=$(tree_rss_mb "$pid")
-  cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | cut -c1-120)
   kill -STOP "$pid" 2>/dev/null || return 1
   mapfile -t desc < <(descendants "$pid")
   [ "${#desc[@]}" -gt 0 ] && kill -STOP "${desc[@]}" 2>/dev/null || true
   echo "$pid $(start_time "$pid")" >> "$FROZEN"
-  notify critical "memory critical, froze build" "pid $pid (${rss} MB): $cmd. Resumes when memory recovers. Resume now: kill -CONT -- \$(pgrep -g \$(ps -o pgid= $pid))"
+  notify critical "memory critical, froze build" "pid $pid (${rss} MB). Resumes when memory recovers. Resume now: kill -CONT -- \$(pgrep -g \$(ps -o pgid= $pid))"
 }
 
 resume_one() {

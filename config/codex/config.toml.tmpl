@@ -5,10 +5,8 @@
 # Hooks live in hooks.json and are installed by tokenimum (`tkm init`),
 # OtherSkill (`otherskill setup`) and Orca. MCP `so` is added by `so install`.
 
-# Workers run unattended with full access.
-approval_policy = "never"
-sandbox_mode = "danger-full-access"
-approvals_reviewer = "auto_review"
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"
 model = "gpt-6.2-sol"
 model_reasoning_effort = "high"
 service_tier = "default"
@@ -25,6 +23,3 @@ memories = true
 
 [notice]
 hide_rate_limit_model_nudge = true
-
-[projects."${AH_SRC_DIR}"]
-trust_level = "trusted"

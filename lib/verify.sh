@@ -12,7 +12,7 @@ match_all() {
 
 verify() {
   local tool home bank native missing name bot entry routes="" installed stats mode
-  local os_config=$XDG_CONFIG_HOME/opencode
+  local os_config=${OPENCODE_CONFIG_DIR:-$XDG_CONFIG_HOME/opencode}
   local codex_config=${CODEX_HOME:-$HOME/.codex}
   local agy_config=$HOME/.gemini/config
   local bank_dir=${OTHERSKILL_BANK_PATH:-$XDG_DATA_HOME/otherskill/bank}
@@ -49,7 +49,7 @@ verify() {
     [[ " $core $allowed_extra " == *" $name "* ]] || warn "extra shared native skill $name"
   done
 
-  if bank=$(timeout 5 otherskill list --scope global --home "$HOME" 2>/dev/null); then
+  if bank=$(install_env timeout 5 otherskill list --scope global --home "$HOME" 2>/dev/null); then
     stats=$(jq -r --slurpfile m "$AH_ROOT/skills/manifest.json" '
       . as $bank | [$m[0].skills[] | select(.categories | length > 0) | . as $s
       | [$bank[] | select(.name == $s.name) | .category] as $present
@@ -57,7 +57,7 @@ verify() {
     ' <<<"$bank" 2>/dev/null) || stats="unreadable bank"
     if [ -z "$stats" ]; then ok "OtherSkill bank categories match manifest"; else warn "OtherSkill bank category drift: $stats"; fi
     for tool in claude codex antigravity opencode; do
-      if timeout 3 otherskill find --scope global --home "$HOME" --agent "$tool" --prompt '' --json 2>/dev/null |
+      if install_env timeout 3 otherskill find --scope global --home "$HOME" --agent "$tool" --prompt '' --json 2>/dev/null |
         jq -e 'type == "object"' >/dev/null; then routes+=" $tool"; fi
     done
     [ -z "$routes" ] || ok "OtherSkill find adapters respond:$routes"
@@ -83,20 +83,20 @@ verify() {
   if ! expected=$(jq -c '[.automations[].name]' "${ORCA_AUTOMATIONS_FILE:-$AH_ROOT/config/orca/automations.json}"); then
     warn "Orca automation config unavailable"
   elif [ "$expected" = '[]' ]; then ok "no Orca automations configured"
-  elif automations=$(timeout 5 orca-ide --environment local automations list --json 2>/dev/null); then
+  elif automations=$(install_env timeout 5 orca-ide --environment local automations list --json 2>/dev/null); then
     # shellcheck disable=SC2016
     check "Orca automations restored" jq -e --argjson expected "$expected" '
       [.result.automations[]?.name] as $names | ($expected - $names | length == 0)' <<<"$automations"
   else warn "Orca runtime unavailable; automation state unknown"; fi
-  if have systemctl && systemctl --user show-environment >/dev/null 2>&1; then
+  if have systemctl && install_env systemctl --user show-environment >/dev/null 2>&1; then
     for mode in so.service tkmd.service mem-guard.service cargo-target-prune.timer; do
-      if systemctl --user is-active --quiet "$mode" && systemctl --user is-enabled --quiet "$mode"; then
+      if install_env systemctl --user is-active --quiet "$mode" && install_env systemctl --user is-enabled --quiet "$mode"; then
         ok "$mode enabled and active"
       else warn "$mode inactive or disabled"; fi
     done
   else warn "systemd user session unavailable"; fi
-  check "SO supervisor healthy" bash -c 'timeout 4 so status | grep -q "^supervisor: running"'
-  check "tokenimum daemon healthy" bash -c 'timeout 4 tkm status | grep -q "^Daemon: running"'
+  check "SO supervisor healthy" install_env bash -c 'timeout 4 so status | grep -q "^supervisor: running"'
+  check "tokenimum daemon healthy" install_env bash -c 'timeout 4 tkm status | grep -q "^Daemon: running"'
   # Check real bank layout without logging its path or its credential files.
   check "OtherSkill bank directory exists" test -d "$bank_dir"
 }
