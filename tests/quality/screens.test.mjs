@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { runSweep } from '../../quality/screens/sweep.mjs';
+
+const fixture = new URL('../fixtures/screens-app/', import.meta.url);
+const cli = fileURLToPath(new URL('../../quality/screens/sweep.mjs', import.meta.url));
+const routes = JSON.parse(await readFile(new URL('routes.json', fixture), 'utf8'));
+const viewports = ['360x800', '768x1024', '1280x800', '1920x1080'];
+const exec = promisify(execFile);
+
+let baseUrl;
+let temp;
+const server = createServer(async (request, response) => {
+  const { pathname } = new URL(request.url, 'http://localhost');
+  if (pathname === '/favicon.ico') return response.writeHead(204).end();
+  if (pathname === '/offline') return request.socket.destroy();
+  if (pathname === '/network.html') {
+    return response.writeHead(200, { 'Content-Type': 'text/html' }).end(
+      '<img src="/missing-image"><img src="/offline"><script>throw Error("fixture exception")</script>',
+    );
+  }
+  try {
+    if (!/^\/[a-z-]+\.html$/.test(pathname)) return response.writeHead(404).end();
+    const contents = await readFile(new URL(pathname.slice(1), fixture));
+    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(contents);
+  } catch (error) {
+    response.writeHead(error.code === 'ENOENT' ? 404 : 500).end();
+  }
+});
+
+before(async () => {
+  temp = await mkdtemp(join(tmpdir(), 'screens-test-'));
+  await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
+  baseUrl = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  if (temp) await rm(temp, { recursive: true, force: true });
+});
+
+test('sweeps the default viewports and reports every fixture regression', async () => {
+  const { results, failed } = await runSweep({ baseUrl, routes, outDir: join(temp, 'sweep') });
+  const cell = (route, viewport = viewports[0]) => results.find((item) => (
+    item.route === `/${route}.html` && item.viewport === viewport
+  ));
+  assert.equal(results.length, routes.length * viewports.length);
+  assert.equal(failed, true);
+  assert.ok(cell('overflow').findings.some(({ check, detail }) => check === 'overflow' && /600.*360/.test(detail)));
+  for (const viewport of viewports.slice(1)) {
+    assert.ok(!cell('overflow', viewport).findings.some(({ check }) => check === 'overflow'));
+  }
+  assert.ok(cell('tiny-button').findings.some(({ check, selector }) => check === 'tap-target' && selector === 'button#tiny'));
+  assert.ok(cell('console-error').findings.some(({ check, detail }) => check === 'console' && detail.includes('fixture console error')));
+  assert.ok(cell('blurry').findings.some(({ check }) => check === 'blurry-image'));
+  assert.ok(cell('clipped').findings.some(({ check }) => check === 'text-clip'));
+  for (const viewport of viewports) assert.deepEqual(cell('clean', viewport).findings, []);
+});
+
+test('matches route ignores against the element or its ancestors and global ignores against messages', async () => {
+  const { results, failed } = await runSweep({
+    baseUrl,
+    routes: {
+      ignore: ['console:fixture console'],
+      routes: [
+        { path: '/tiny-button.html', waitFor: '#tiny', ignore: ['tap-target:.legal'] },
+        '/console-error.html',
+      ],
+    },
+    viewports: ['360x800'],
+    outDir: join(temp, 'ignore'),
+  });
+  assert.equal(failed, false);
+  assert.deepEqual(results.map(({ findings }) => findings), [[], []]);
+  assert.deepEqual(results.map(({ ignored }) => ignored.map(({ check }) => check)), [['tap-target'], ['console']]);
+});
+
+test('collects page errors, HTTP errors and failed requests and matches network ignores by URL', async () => {
+  const outDir = join(temp, 'network');
+  const { results: [result, failedNavigation] } = await runSweep({
+    baseUrl,
+    routes: [{ path: '/network.html', ignore: ['network:/missing-image', 'network:ERR_EMPTY_RESPONSE'] }, '/offline'],
+    viewports: '360x800',
+    outDir,
+  });
+  assert.ok(result.ignored.some(({ check, detail }) => check === 'network' && /404.*\/missing-image|\/missing-image.*404/.test(detail)));
+  assert.ok(result.findings.some(({ check, detail }) => check === 'network' && /\/offline/.test(detail) && /ERR_/.test(detail)));
+  assert.ok(result.findings.some(({ check, detail }) => check === 'console' && detail.includes('fixture exception')));
+  assert.ok(failedNavigation.findings.some(({ check, detail }) => check === 'network' && detail.includes('/offline')));
+  assert.ok((await readFile(join(outDir, failedNavigation.screenshot))).length > 0);
+});
+
+test('uses DPR for image checks and keeps screenshots for both DPRs', async () => {
+  const { results } = await runSweep({
+    baseUrl,
+    routes: ['/clean.html'],
+    viewports: '360x800,360x800@2',
+    outDir: join(temp, 'dpr'),
+  });
+  assert.deepEqual(results[0].findings, []);
+  assert.ok(results[1].findings.some(({ check }) => check === 'blurry-image'));
+  assert.notEqual(results[0].screenshot, results[1].screenshot);
+});
+
+test('CLI exits 1 for findings, writes reports and PNGs, and exits 0 for a clean route', async () => {
+  const routesFile = join(temp, 'routes.json');
+  const summary = join(temp, 'step-summary.md');
+  const outDir = join(temp, 'cli');
+  const args = [cli, '--base-url', baseUrl, '--routes', routesFile, '--viewports', '360x800', '--out', outDir];
+  await writeFile(routesFile, JSON.stringify([{ path: '/tiny-button.html', name: 'Tiny Button' }]));
+  await assert.rejects(exec(process.execPath, args, { env: { ...process.env, GITHUB_STEP_SUMMARY: summary } }), (error) => {
+    assert.equal(error.code, 1);
+    assert.match(error.stdout, /screens: 1 routes x 1 viewports, 1 failing cells, 1 findings \(0 ignored\)/);
+    return true;
+  });
+  const report = JSON.parse(await readFile(join(outDir, 'report.json'), 'utf8'));
+  const sheet = await readFile(join(outDir, 'index.html'), 'utf8');
+  const png = await readFile(join(outDir, 'shots', 'tiny-button__360x800.png'));
+  assert.equal(report.failed, true);
+  assert.match(sheet, /shots\/tiny-button__360x800\.png/);
+  assert.match(sheet, /tap-target/);
+  assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.match(await readFile(summary, 'utf8'), /\|[^\n]*tap-target[^\n]*\|/);
+
+  await writeFile(routesFile, JSON.stringify(['/clean.html']));
+  await exec(process.execPath, [...args.slice(0, -1), join(temp, 'clean-cli')]);
+});
+
+test('CLI exits 2 for invalid usage or configuration', async () => {
+  await assert.rejects(exec(process.execPath, [cli]), { code: 2 });
+  await assert.rejects(exec(process.execPath, [cli, '--base-url', baseUrl, '--routes', fileURLToPath(new URL('routes.json', fixture)), '--viewports', '0x800']), { code: 2 });
+});

@@ -1,0 +1,12 @@
+{
+  "name": "mutation-app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

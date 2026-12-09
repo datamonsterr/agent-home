@@ -1,0 +1,224 @@
+# Caller permissions: contents: read for checkout, pull-requests: write for the sticky comment.
+# Set gates-ref to the same tag or commit used to call this workflow.
+# Keep thresholds.break null in the consumer's Stryker config.
+name: Mutation quality gate
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        type: string
+        default: '.'
+      mutate:
+        type: string
+        default: |-
+          src/**/*.ts
+          !src/**/*.test.ts
+      critical:
+        type: string
+        default: ''
+      threshold:
+        type: number
+        default: 80
+      stryker-config:
+        type: string
+        default: ''
+      install-command:
+        type: string
+        default: npm ci
+      node-version:
+        type: string
+        default: '22'
+      package-manager:
+        description: npm or pnpm. For pnpm, pin packageManager in the project package.json.
+        type: string
+        default: npm
+      gates-ref:
+        type: string
+        default: v1
+      full-run:
+        type: boolean
+        default: false
+      artifact-name:
+        type: string
+        default: mutation-report
+
+jobs:
+  mutation:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      summary: ${{ steps.summary.outputs.line }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: datamonsterr/agent-home
+          ref: ${{ inputs.gates-ref }}
+          path: .agent-home-gates
+          persist-credentials: false
+          sparse-checkout: /quality/
+          sparse-checkout-cone-mode: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        if: inputs.package-manager == 'pnpm'
+        with:
+          package_json_file: ${{ inputs.working-directory }}/package.json
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Install gate dependencies
+        run: npm ci --prefix .agent-home-gates/quality
+
+      - name: Select mutation scope
+        id: scope
+        env:
+          BASE: ${{ github.base_ref }}
+          FULL_RUN: ${{ inputs.full-run }}
+          MUTATE: ${{ inputs.mutate }}
+          WORKING_DIRECTORY: ${{ inputs.working-directory }}
+          STRYKER_CONFIG: ${{ inputs.stryker-config }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$FULL_RUN" == false ]]; then
+            git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+              fetch --no-tags origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
+            changed=$(mktemp)
+            git diff --name-only --diff-filter=AMR -z "origin/$BASE...HEAD" | tr '\0' '\n' > "$changed"
+            files=$(node .agent-home-gates/quality/mutation/gate.mjs select \
+              --changed "$changed" --mutate "$MUTATE" --working-directory "$WORKING_DIRECTORY")
+            rm "$changed"
+            if [[ -z "$files" ]]; then
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            printf 'files=%s\n' "$files" >> "$GITHUB_OUTPUT"
+          fi
+          cache_scope=$(printf '%s\0' "${BASE:-$GITHUB_REF_NAME}" "$WORKING_DIRECTORY" "$STRYKER_CONFIG" | sha256sum)
+          printf 'cache-prefix=mutation-%s-%s-\n' "$RUNNER_OS" "${cache_scope%% *}" >> "$GITHUB_OUTPUT"
+
+      - name: Install project dependencies
+        if: steps.scope.outputs.skip != 'true'
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          INSTALL_COMMAND: ${{ inputs.install-command }}
+        run: bash -eo pipefail -c "$INSTALL_COMMAND"
+
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: steps.scope.outputs.skip != 'true'
+        continue-on-error: true
+        with:
+          path: ${{ inputs.working-directory }}/reports/stryker-incremental.json
+          key: ${{ steps.scope.outputs.cache-prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.scope.outputs.cache-prefix }}
+
+      - name: Run mutation tests and check score
+        id: test
+        if: steps.scope.outputs.skip != 'true'
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          MUTATION_OUTPUT: ${{ runner.temp }}/agent-home-mutation
+          STRYKER_CONFIG: ${{ inputs.stryker-config }}
+          SELECTED_FILES: ${{ steps.scope.outputs.files }}
+          CRITICAL: ${{ inputs.critical }}
+          THRESHOLD: ${{ inputs.threshold }}
+        run: |
+          mkdir -p "$MUTATION_OUTPUT/html"
+          options=(--reporters 'html,json,clear-text,progress' --logLevel info --allowConsoleColors false
+            --incremental --incrementalFile reports/stryker-incremental.json)
+          check_options=()
+          if [[ -n "$SELECTED_FILES" ]]; then
+            options+=(--mutate "$SELECTED_FILES")
+            check_options+=(--only "$SELECTED_FILES")
+          fi
+          if [[ -n "$STRYKER_CONFIG" ]]; then
+            options+=(-- "$STRYKER_CONFIG")
+          fi
+
+          log="$MUTATION_OUTPUT/stryker.log"
+          stryker_status=0
+          npx --no-install stryker run "${options[@]}" | tee "$log" || stryker_status=$?
+
+          # The reporters log their output URLs, including paths set by consumer configs.
+          node --input-type=module - "$log" <<'JS'
+          import { copyFileSync, readFileSync } from 'node:fs';
+          import { join } from 'node:path';
+          const log = readFileSync(process.argv[2], 'utf8');
+          const outputs = { JsonReporter: 'mutation.json', HtmlReporter: 'html/index.html' };
+          for (const [, reporter, url] of log.matchAll(/ (JsonReporter|HtmlReporter) Your report can be found at: (file:\/\/[^\s]+)/g)) {
+            copyFileSync(new URL(url), join(process.env.MUTATION_OUTPUT, outputs[reporter]));
+          }
+          JS
+
+          if (( stryker_status != 0 )); then
+            exit "$stryker_status"
+          fi
+          echo "complete=true" >> "$GITHUB_OUTPUT"
+          node "$GITHUB_WORKSPACE/.agent-home-gates/quality/mutation/gate.mjs" check \
+            --report "$MUTATION_OUTPUT/mutation.json" --critical "$CRITICAL" --threshold "$THRESHOLD" \
+            "${check_options[@]}"
+
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: always() && steps.test.outputs.complete == 'true'
+        continue-on-error: true
+        with:
+          path: ${{ inputs.working-directory }}/reports/stryker-incremental.json
+          key: ${{ steps.scope.outputs.cache-prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: |
+            ${{ runner.temp }}/agent-home-mutation/html/
+            ${{ runner.temp }}/agent-home-mutation/mutation.json
+          if-no-files-found: ignore
+
+      - name: Publish mutation summary
+        id: summary
+        if: always()
+        env:
+          SKIPPED: ${{ steps.scope.outputs.skip }}
+        run: |
+          if [[ -f "$RUNNER_TEMP/agent-home-mutation/summary.txt" ]]; then
+            IFS= read -r line < "$RUNNER_TEMP/agent-home-mutation/summary.txt"
+          else
+            line="mutation: run failed before producing a score"
+            if [[ "$SKIPPED" == true ]]; then
+              line="mutation: no changed mutable files"
+            fi
+            printf '%s\n' "$line" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          printf 'line=%s\n' "$line" >> "$GITHUB_OUTPUT"
+
+  comment:
+    runs-on: ubuntu-latest
+    needs: mutation
+    if: always() && github.event_name == 'pull_request'
+    steps:
+      - name: Update sticky mutation comment
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SUMMARY: ${{ needs.mutation.outputs.summary }}
+        run: |
+          marker='<!-- agent-home:mutation -->'
+          body=$(printf '%s\n%s\n' "$marker" "${SUMMARY:-mutation: run failed before producing a score}")
+          endpoint="repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments"
+          comments=$(gh api --paginate "$endpoint" --jq '
+            .[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- agent-home:mutation -->"))) | .id')
+          comment_id=${comments%%$'\n'*}
+          if [[ -n "$comment_id" ]]; then
+            gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment_id" -f "body=$body"
+          else
+            gh api --silent --method POST "$endpoint" -f "body=$body"
+          fi

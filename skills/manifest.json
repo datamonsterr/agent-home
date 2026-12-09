@@ -909,6 +909,16 @@
       "license": "owner-authored"
     },
     {
+      "name": "quality-gates",
+      "action": "vendor",
+      "categories": [
+        "testing"
+      ],
+      "path": "skills/bank/quality-gates",
+      "upstream": "",
+      "license": "owner-authored"
+    },
+    {
       "name": "react-native-architecture",
       "action": "fetch",
       "categories": [

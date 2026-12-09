@@ -1,0 +1,115 @@
+name: Screens sweep
+
+on:
+  workflow_call:
+    inputs:
+      base-url:
+        description: URL of the application to sweep.
+        type: string
+        required: true
+      start-command:
+        description: Optional command to start the application before the sweep.
+        type: string
+        default: ''
+      start-timeout:
+        description: Maximum time in seconds to wait for the application URL.
+        type: number
+        default: 120
+      routes-file:
+        description: Routes JSON file relative to the working directory.
+        type: string
+        default: .quality/routes.json
+      viewports:
+        description: Comma-separated viewport sizes in WxH or WxH@DPR format.
+        type: string
+        default: '360x800,768x1024,1280x800,1920x1080'
+      working-directory:
+        description: Caller directory for the install, start, and sweep steps.
+        type: string
+        default: '.'
+      node-version:
+        type: string
+        default: '22'
+      install-command:
+        description: Optional command to install or build the application before starting it.
+        type: string
+        default: ''
+      gates-ref:
+        description: Use the same datamonsterr/agent-home tag here that you pin in uses.
+        type: string
+        default: v1
+      artifact-name:
+        type: string
+        default: screens
+
+permissions:
+  contents: read
+
+jobs:
+  screens:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out caller
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check out gates
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: datamonsterr/agent-home
+          ref: ${{ inputs.gates-ref }}
+          path: .agent-home-gates
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Install sweep dependencies
+        run: |
+          npm ci --prefix .agent-home-gates/quality
+          npx --prefix .agent-home-gates/quality playwright install --with-deps chromium
+      - name: Install application
+        if: ${{ inputs.install-command != '' }}
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          INSTALL_COMMAND: ${{ inputs.install-command }}
+        run: bash -e -c "$INSTALL_COMMAND"
+      - name: Start application
+        if: ${{ inputs.start-command != '' }}
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          START_COMMAND: ${{ inputs.start-command }}
+          START_TIMEOUT: ${{ inputs.start-timeout }}
+          BASE_URL: ${{ inputs.base-url }}
+        run: |
+          if [[ ! "$START_TIMEOUT" =~ ^[1-9][0-9]*$ ]]; then
+            echo 'start-timeout must be a positive whole number of seconds' >&2
+            exit 2
+          fi
+          bash -e -c "$START_COMMAND" > "$RUNNER_TEMP/screens-start.log" 2>&1 &
+          deadline=$((SECONDS + START_TIMEOUT))
+          while (( SECONDS < deadline )); do
+            remaining=$((deadline - SECONDS))
+            if curl --fail --silent --globoff --max-time "$((remaining < 5 ? remaining : 5))" -- "$BASE_URL" > /dev/null; then
+              exit 0
+            fi
+            if (( SECONDS < deadline )); then sleep 1; fi
+          done
+          cat "$RUNNER_TEMP/screens-start.log" >&2
+          echo "Application did not respond within $START_TIMEOUT seconds" >&2
+          exit 1
+      - name: Run screens sweep
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          BASE_URL: ${{ inputs.base-url }}
+          ROUTES_FILE: ${{ inputs.routes-file }}
+          VIEWPORTS: ${{ inputs.viewports }}
+        run: |
+          node "$GITHUB_WORKSPACE/.agent-home-gates/quality/screens/sweep.mjs" \
+            --base-url "$BASE_URL" --routes "$ROUTES_FILE" --viewports "$VIEWPORTS" \
+            --out "$RUNNER_TEMP/screens-report"
+      - name: Upload screens report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: ${{ runner.temp }}/screens-report
