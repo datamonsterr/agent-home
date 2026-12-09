@@ -35,9 +35,13 @@ on:
         type: string
         default: ''
       gates-ref:
-        description: Use the same datamonsterr/agent-home tag here that you pin in uses.
+        description: Pin the same existing datamonsterr/agent-home tag in uses and gates-ref.
         type: string
         default: v1
+      timeout-minutes:
+        description: Maximum duration of the screens job in minutes.
+        type: number
+        default: 30
       artifact-name:
         type: string
         default: screens
@@ -48,6 +52,7 @@ permissions:
 jobs:
   screens:
     runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
     steps:
       - name: Check out caller
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

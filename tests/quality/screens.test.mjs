@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,6 +21,7 @@ const server = createServer(async (request, response) => {
   const { pathname } = new URL(request.url, 'http://localhost');
   if (pathname === '/favicon.ico') return response.writeHead(204).end();
   if (pathname === '/offline') return request.socket.destroy();
+  if (pathname === '/clean.html/') return response.writeHead(302, { Location: '/clean.html' }).end();
   if (pathname === '/network.html') {
     return response.writeHead(200, { 'Content-Type': 'text/html' }).end(
       '<img src="/missing-image"><img src="/offline"><script>throw Error("fixture exception")</script>',
@@ -94,7 +95,101 @@ test('collects page errors, HTTP errors and failed requests and matches network 
   assert.ok(result.findings.some(({ check, detail }) => check === 'network' && /\/offline/.test(detail) && /ERR_/.test(detail)));
   assert.ok(result.findings.some(({ check, detail }) => check === 'console' && detail.includes('fixture exception')));
   assert.ok(failedNavigation.findings.some(({ check, detail }) => check === 'network' && detail.includes('/offline')));
+  assert.ok(failedNavigation.findings.some(({ check, detail }) => check === 'error' && /navigation/i.test(detail)));
   assert.ok((await readFile(join(outDir, failedNavigation.screenshot))).length > 0);
+});
+
+test('cell errors are ignorable and the sweep writes both reports after wait, scan and screenshot failures', async () => {
+  const outDir = join(temp, 'cell-errors');
+  await mkdir(join(outDir, 'shots', 'broken-shot__360x800.png'), { recursive: true });
+  const report = await runSweep({
+    baseUrl,
+    routes: [
+      { path: '/clean.html', name: 'missing-selector', waitFor: '#missing' },
+      { path: '/scan-error.html', ignore: ['error:fixture scan error'] },
+      { path: '/clean.html', name: 'broken-shot' },
+      '/clean.html',
+    ],
+    viewports: '360x800',
+    outDir,
+  });
+  const [wait, scan, shot, clean] = report.results;
+  assert.ok(wait.findings.some(({ check, detail }) => check === 'error' && /waitFor.*#missing/i.test(detail)));
+  assert.ok(scan.ignored.some(({ check, detail }) => check === 'error' && /scan.*fixture scan error/i.test(detail)));
+  assert.deepEqual(scan.findings, []);
+  assert.ok(shot.findings.some(({ check, detail }) => check === 'error' && /screenshot/i.test(detail)));
+  assert.equal(shot.screenshot, null);
+  assert.deepEqual(clean.findings, []);
+  assert.ok((await readFile(join(outDir, clean.screenshot))).length > 0);
+  assert.deepEqual(JSON.parse(await readFile(join(outDir, 'report.json'), 'utf8')), report);
+  assert.match(await readFile(join(outDir, 'index.html'), 'utf8'), /Screenshot unavailable/);
+});
+
+test('reports client-side pathname redirects unless allowed or ignored', async () => {
+  const { results: [redirected, allowed, ignored, unchanged] } = await runSweep({
+    baseUrl,
+    routes: [
+      '/redirect.html',
+      { path: '/redirect.html', allowRedirect: true },
+      { path: '/redirect.html', ignore: ['redirect:/clean.html'] },
+      '/clean.html/?fixture=1',
+    ],
+    viewports: '360x800',
+    outDir: join(temp, 'redirect'),
+  });
+  const finding = { check: 'redirect', detail: '/redirect.html redirected to /clean.html' };
+  assert.deepEqual(redirected.findings, [finding]);
+  assert.deepEqual(allowed.findings, []);
+  assert.deepEqual(ignored.findings, []);
+  assert.deepEqual(ignored.ignored, [finding]);
+  assert.deepEqual(unchanged.findings, []);
+});
+
+test('uses raw srcset raster pixels and scans below-the-fold lazy images at both DPRs', async () => {
+  const { results } = await runSweep({
+    baseUrl, routes: ['/raster.html'], viewports: '360x800,360x800@2', outDir: join(temp, 'raster'),
+  });
+  assert.deepEqual(
+    results.map(({ findings }) => findings.filter(({ check }) => check === 'blurry-image').map(({ selector }) => selector)),
+    [['img#lazy'], ['img#lazy']],
+  );
+});
+
+test('detects clipped descendant text inside the button once', async () => {
+  const { results: [{ findings }] } = await runSweep({
+    baseUrl, routes: ['/nested-layout.html'], viewports: '360x800', outDir: join(temp, 'nested-layout'),
+  });
+  assert.deepEqual(findings.filter(({ check }) => check === 'text-clip').map(({ selector }) => selector), ['button#clipped']);
+});
+
+test('reports real vertical clipping while skipping font ink and screen-reader-only text', async () => {
+  const { results: [{ findings }] } = await runSweep({
+    baseUrl, routes: ['/vertical-text.html'], viewports: '360x800', outDir: join(temp, 'vertical-text'),
+  });
+  assert.deepEqual(findings.filter(({ check }) => check === 'text-clip').map(({ selector }) => selector), ['div#real-clip']);
+});
+
+test('flags tiny nav links while counting labels toward tap size and exempting prose links', async () => {
+  const { results: [{ findings }] } = await runSweep({
+    baseUrl, routes: ['/nested-layout.html'], viewports: '360x800', outDir: join(temp, 'tap-targets'),
+  });
+  assert.deepEqual(findings.filter(({ check }) => check === 'tap-target').map(({ selector }) => selector), ['a#first', 'a#second']);
+});
+
+test('an overflow selector must match every outermost contributor', async () => {
+  const { results: [partial, all] } = await runSweep({
+    baseUrl,
+    routes: [
+      { path: '/wide-pair.html', ignore: ['overflow:#first'] },
+      { path: '/wide-pair.html', ignore: ['overflow:.wide'] },
+    ],
+    viewports: '360x800',
+    outDir: join(temp, 'wide-pair'),
+  });
+  const finding = partial.findings.find(({ check }) => check === 'overflow');
+  assert.equal(finding?.selector, 'div#first, div#second');
+  assert.deepEqual(all.findings, []);
+  assert.deepEqual(all.ignored, [finding]);
 });
 
 test('uses DPR for image checks and keeps screenshots for both DPRs', async () => {

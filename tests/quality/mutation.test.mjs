@@ -1,14 +1,34 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { check, select } from '../../quality/mutation/gate.mjs';
 
 const gate = fileURLToPath(new URL('../../quality/mutation/gate.mjs', import.meta.url));
 const fixture = fileURLToPath(new URL('../fixtures/mutation-app/', import.meta.url));
+const skipStryker = process.env.QUALITY_E2E !== '1' && !existsSync(join(fixture, 'node_modules'))
+  ? 'Run npm ci in tests/fixtures/mutation-app or set QUALITY_E2E=1 to require the fixture' : false;
+
+function tempDir(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'mutation-gate-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function runGate(cwd, args, env = process.env) {
+  return spawnSync(process.execPath, [gate, ...args], { cwd, encoding: 'utf8', env });
+}
+
+function generateConfig(cwd, base, out, reportDir, incrementalFile, mutate, options = []) {
+  return runGate(cwd, [
+    'config', '--base', base, '--out', out, '--mutate-json', JSON.stringify(mutate),
+    '--report-dir', reportDir, '--incremental-file', incrementalFile, ...options,
+  ]);
+}
 
 test('select applies globs and exclusions to changed paths relative to the working directory', () => {
   const changed = [
@@ -20,6 +40,68 @@ test('select applies globs and exclusions to changed paths relative to the worki
     'src/price.ts', 'src/deep/keep.ts',
   ]);
   assert.deepEqual(select('app/docs.md\n', 'src/**', 'app'), []);
+});
+
+test('select --json preserves NUL-delimited Git filenames containing commas and newlines', (t) => {
+  const dir = tempDir(t);
+  writeFileSync(join(dir, 'changed'), 'app/src/[id]/price,net.ts\0app/src/line\nbreak.ts\0');
+  const result = runGate(dir, [
+    'select', '--changed', 'changed', '--mutate', 'src/**', '--working-directory', 'app', '--json',
+  ]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), ['src/[id]/price,net.ts', 'src/line\nbreak.ts']);
+});
+
+test('config discovers defaults in Stryker order and merges explicit JSON, ESM and CommonJS configs', async (t) => {
+  const dir = tempDir(t);
+  const reportDir = join(dir, 'report space');
+  const base = {
+    testRunner: 'vitest', reporters: ['dots', 'json'], mutate: ['old/**'],
+    thresholds: { high: 85, low: 65, break: 60 },
+    jsonReporter: { fileName: 'old.json' }, htmlReporter: { fileName: 'old.html' },
+  };
+  writeFileSync(join(dir, 'stryker.conf.cjs'), `module.exports = ${JSON.stringify(base)}`);
+  writeFileSync(join(dir, 'stryker.config.json'), '{}');
+  writeFileSync(join(dir, 'base.json'), JSON.stringify(base));
+  writeFileSync(join(dir, 'base.mjs'), `export default ${JSON.stringify(base)}`);
+  const mutate = ['src/{a,b}/**/*.ts', '!src/a/skip.ts'];
+  for (const [index, name] of ['', 'base.json', 'base.mjs', 'stryker.conf.cjs'].entries()) {
+    const out = `wrapper-${index}.mjs`;
+    const result = generateConfig(dir, name, out, reportDir, 'cache.json', mutate);
+    assert.equal(result.status, 0, result.stderr);
+    const { default: config } = await import(pathToFileURL(join(dir, out)));
+    assert.deepEqual(config, {
+      ...base, mutate, reporters: ['dots', 'json', 'html', 'clear-text', 'progress'],
+      thresholds: { ...base.thresholds, break: null },
+      jsonReporter: { fileName: join(reportDir, 'mutation.json') },
+      htmlReporter: { fileName: join(reportDir, 'html/index.html') },
+      incremental: true, incrementalFile: 'cache.json',
+    });
+  }
+});
+
+test('config --literal matches only each PR path with the Stryker mutation matcher', { skip: skipStryker }, async (t) => {
+  const dir = tempDir(t);
+  const require = createRequire(join(fixture, 'package.json'));
+  const core = dirname(require.resolve('@stryker-mutator/core'));
+  const { FileMatcher } = await import(pathToFileURL(join(core, 'config/file-matcher.js')));
+  const paths = [
+    'src/[id]/price.ts', 'src/(group)/price.ts', 'src/{a}/price.ts', 'src/{a,b}/price.ts',
+    'src/@(group)/price,net.ts', '!src/file?.ts', 'src/price.ts:1-2',
+  ];
+  const result = generateConfig(dir, '', 'wrapper.mjs', dir, 'cache.json', paths, ['--literal']);
+  assert.equal(result.status, 0, result.stderr);
+  const { default: config } = await import(pathToFileURL(join(dir, 'wrapper.mjs')));
+  const similar = [
+    'src/i/price.ts', 'src/id/price.ts', 'src/group/price.ts', 'src/a/price.ts',
+    'src/b/price.ts', 'src/(group)/price,net.ts', '!src/file1.ts', 'src/price.ts', 'src/\uFFFFa,b}/price.ts',
+  ];
+  for (const [index, pattern] of config.mutate.entries()) {
+    assert.ok(!pattern.startsWith('!') && !/:\d+-\d+$/.test(pattern));
+    const matcher = new FileMatcher(pattern, false);
+    assert.deepEqual([...paths, ...similar].filter((path) => matcher.matches(path)), [paths[index]]);
+  }
+  assert.equal(config.mutate.length, paths.length);
 });
 
 const mutants = (...statuses) => ({ mutants: statuses.map((status) => ({ status })) });
@@ -66,9 +148,21 @@ test('check passes without valid critical mutants and only narrows the critical 
   assert.equal(check(report, { critical: 'src/**', only: '' }).passed, true);
 });
 
+test('check --only fails with a summary when a selected critical file is missing', (t) => {
+  const dir = tempDir(t);
+  writeFileSync(join(dir, 'mutation.json'), JSON.stringify(report));
+  const output = runGate(dir, [
+    'check', '--report', 'mutation.json', '--critical', 'src/critical/**',
+    '--only', JSON.stringify(['src/critical/price.ts', 'src/critical/[id]/new,price.ts', 'src/helper-missing.ts']),
+  ]);
+  assert.equal(output.status, 1, output.stderr);
+  assert.match(output.stdout, /FAIL.*missing from (?:the )?report.*src\/critical\/\[id\]\/new,price\.ts/i);
+  assert.doesNotMatch(output.stdout, /helper-missing/);
+  assert.equal(readFileSync(join(dir, 'summary.txt'), 'utf8'), output.stdout);
+});
+
 test('CLI prints one line, records the report summary, and lists at most 20 survivors', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'mutation-gate-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir(t);
   const changedFile = join(dir, 'changed.txt');
   writeFileSync(changedFile, 'app/src/a.ts\napp/src/b.ts\n');
   const entry = join(dir, 'gate.mjs');
@@ -101,19 +195,27 @@ test('CLI prints one line, records the report summary, and lists at most 20 surv
 
 for (const [variant, status] of [['weak', 1], ['strong', 0]]) {
   test(`Stryker ${variant} suite ${status ? 'fails' : 'passes'} the gate`, {
-    skip: process.env.QUALITY_E2E !== '1' && !existsSync(join(fixture, 'node_modules'))
-      ? 'Run npm ci in tests/fixtures/mutation-app or set QUALITY_E2E=1 to require the fixture' : false,
+    skip: skipStryker,
   }, (t) => {
-    const config = `stryker.${variant}.config.json`;
-    const stryker = spawnSync('npx', ['--no-install', 'stryker', 'run', config], {
+    const dir = tempDir(t);
+    const wrapper = `.agent-home-stryker.${variant}-${process.pid}.mjs`;
+    t.after(() => rmSync(join(fixture, wrapper), { force: true }));
+    const incrementalFile = join(dir, 'incremental.json');
+    writeFileSync(incrementalFile, JSON.stringify({ files: {} }));
+    const config = generateConfig(fixture, `stryker.${variant}.config.json`, wrapper, dir, incrementalFile, ['src/price.ts']);
+    assert.equal(config.status, 0, config.stderr);
+    const stryker = spawnSync('npx', ['--no-install', 'stryker', 'run', wrapper, '--force'], {
       cwd: fixture, encoding: 'utf8', timeout: 120_000,
     });
     assert.equal(stryker.status, 0, [stryker.error, stryker.stdout, stryker.stderr].join('\n'));
+    assert.match(stryker.stdout, /Force mode is activated, all mutants will be retested/);
+    assert.ok(existsSync(join(dir, 'html/index.html')));
+    assert.deepEqual(Object.keys(JSON.parse(readFileSync(incrementalFile, 'utf8')).files), ['src/price.ts']);
 
     const { GITHUB_STEP_SUMMARY: _summary, ...env } = process.env;
-    const output = spawnSync(process.execPath, [
-      gate, 'check', '--report', `reports/${variant}/mutation.json`, '--critical', 'src/**',
-    ], { cwd: fixture, encoding: 'utf8', env });
+    const output = runGate(fixture, [
+      'check', '--report', join(dir, 'mutation.json'), '--critical', 'src/**',
+    ], env);
     assert.equal(output.status, status, output.stderr);
     assert.match(output.stdout, status ? /FAIL.*; [1-9]\d* survivors/ : /PASS/);
     t.diagnostic(output.stdout.trim());

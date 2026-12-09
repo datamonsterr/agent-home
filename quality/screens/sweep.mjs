@@ -5,8 +5,8 @@ import { parseArgs } from 'node:util';
 import { chromium, errors } from 'playwright';
 
 const defaultViewports = '360x800,768x1024,1280x800,1920x1080';
-const checks = ['overflow', 'text-clip', 'tap-target', 'console', 'network', 'blurry-image'];
-const eventChecks = ['console', 'network'];
+const detailChecks = ['console', 'network', 'error', 'redirect'];
+const checks = ['overflow', 'text-clip', 'tap-target', 'blurry-image', ...detailChecks];
 const usage = 'node quality/screens/sweep.mjs --base-url URL --routes FILE [--viewports WxH,WxH@DPR] [--out DIR]';
 class ConfigError extends Error {}
 
@@ -44,7 +44,7 @@ function config({ baseUrl, routes, viewports }) {
   }
   const names = new Set();
   const parsedRoutes = routeConfig.routes.map((entry) => {
-    const { path, name, waitFor, ignore } = (typeof entry === 'string' ? { path: entry } : entry) ?? {};
+    const { path, name, waitFor, ignore, allowRedirect } = (typeof entry === 'string' ? { path: entry } : entry) ?? {};
     if (typeof path !== 'string' || !/^\/(?![\\/])/.test(path) || /[\x00-\x20\\]/.test(path)) {
       throw new ConfigError('each route must have an absolute path starting with /');
     }
@@ -54,11 +54,14 @@ function config({ baseUrl, routes, viewports }) {
         throw new ConfigError(`${key} must be a non-empty string for ${path}`);
       }
     }
+    if (allowRedirect !== undefined && typeof allowRedirect !== 'boolean') {
+      throw new ConfigError(`allowRedirect must be a boolean for ${path}`);
+    }
     const stem = slug(name ?? new URL(path, base).pathname);
     let fileName = stem;
     for (let suffix = 2; names.has(fileName); suffix++) fileName = `${stem}-${suffix}`;
     names.add(fileName);
-    return { path, fileName, waitFor, ignores: [...globalIgnores, ...parseIgnores(ignore)] };
+    return { path, fileName, waitFor, allowRedirect, ignores: [...globalIgnores, ...parseIgnores(ignore)] };
   });
 
   const entries = typeof viewports === 'string' ? viewports.split(',') : viewports;
@@ -88,11 +91,42 @@ function config({ baseUrl, routes, viewports }) {
   };
 }
 
-function scanPage({ ignores, svgUrls }) {
+async function prepareImages() {
+  const images = [...document.images];
+  const sizes = new Map();
+  const pending = new Map();
+  for (const image of images) image.loading = 'eager';
+  let timeout;
+  await Promise.race([
+    new Promise((done) => { timeout = setTimeout(done, 5000); }),
+    Promise.all(images.map(async (image) => {
+      try {
+        await image.decode();
+        const src = image.currentSrc;
+        if (!pending.has(src)) {
+          const raster = new Image();
+          raster.src = src;
+          pending.set(src, raster.decode().then(() => {
+            sizes.set(src, [raster.naturalWidth, raster.naturalHeight]);
+          }));
+        }
+        await pending.get(src);
+      } catch {
+        // Failed image requests are recorded by the network check.
+      }
+    })),
+  ]);
+  clearTimeout(timeout);
+  return [...sizes];
+}
+
+function scanPage({ ignores, svgUrls, imageSizes }) {
   const interactive = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="link"], [tabindex]:not([tabindex="-1"])';
   const scrollable = ['auto', 'scroll'];
+  const clipped = ['hidden', 'clip'];
   const findings = [];
   const ignored = [];
+  const rasters = new Map(imageSizes);
 
   function selector(element) {
     const parts = [];
@@ -112,10 +146,11 @@ function scanPage({ ignores, svgUrls }) {
     return parts.join(' > ');
   }
 
-  function add(check, detail, element) {
+  function add(check, detail, elements = []) {
     const finding = { check, detail };
-    if (element) finding.selector = selector(element);
-    const exempt = ignores.some((rule) => rule.check === check && (!rule.match || element?.closest(rule.match)));
+    if (elements.length) finding.selector = elements.slice(0, 5).map(selector).join(', ');
+    const exempt = ignores.some((rule) => rule.check === check
+      && (!rule.match || (elements.length && elements.every((element) => element.closest(rule.match)))));
     (exempt ? ignored : findings).push(finding);
   }
 
@@ -128,46 +163,86 @@ function scanPage({ ignores, svgUrls }) {
     if (element.localName !== 'a' || style.display !== 'inline') return false;
     let block = element.parentElement;
     while (block && ['inline', 'contents'].includes(getComputedStyle(block).display)) block = block.parentElement;
-    return block && block.textContent.trim().length > element.textContent.trim().length;
+    if (!block) return false;
+    const text = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    for (let node = text.nextNode(); node; node = text.nextNode()) {
+      if (node.textContent.trim() && !node.parentElement.closest('a[href], button, [role="link"], [role="button"]')) return true;
+    }
+    return false;
+  }
+
+  function targetSize(element, bounds) {
+    const boxes = [bounds];
+    if (element.localName === 'input' && (bounds.width < 24 || bounds.height < 24)) {
+      for (const label of element.labels ?? []) {
+        const box = label.getBoundingClientRect();
+        if (visible(label, box)) boxes.push(box);
+      }
+    }
+    return [
+      Math.max(...boxes.map(({ right }) => right)) - Math.min(...boxes.map(({ left }) => left)),
+      Math.max(...boxes.map(({ bottom }) => bottom)) - Math.min(...boxes.map(({ top }) => top)),
+    ];
+  }
+
+  function screenReaderOnly(element) {
+    for (let node = element; node; node = node.parentElement) {
+      const { width, height } = node.getBoundingClientRect();
+      if (width <= 1 && height <= 1 && node.getClientRects().length) return true;
+      const { clip, clipPath } = getComputedStyle(node);
+      if (/^rect\(0(?:px)?(?:,\s*0(?:px)?){3}\)$/.test(clip) || /^inset\(50%(?:\s+50%){0,3}\)$/.test(clipPath)) return true;
+    }
+    return false;
+  }
+
+  function textClipped(element, style, horizontal, verticalExcess) {
+    const distance = Number.parseFloat(style.lineHeight);
+    const vertical = clipped.includes(style.overflowY)
+      && verticalExcess > (Number.isFinite(distance) ? distance / 2 : 4);
+    const hidden = (horizontal && clipped.includes(style.overflowX)) || vertical;
+    const direct = horizontal && !scrollable.includes(style.overflowX) && !scrollable.includes(style.overflowY)
+      && [...element.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && child.textContent.trim());
+    return (direct || (hidden && element.textContent.trim())) && !screenReaderOnly(element);
   }
 
   const { clientWidth, scrollWidth } = document.documentElement;
   const overflow = scrollWidth > clientWidth;
-  let rightmost = clientWidth;
-  let offender;
+  const contributors = new Set();
   for (const element of document.querySelectorAll('*')) {
-    const image = element.localName === 'img' && element.naturalWidth > 0;
+    const src = element.localName === 'img' && element.currentSrc;
+    const raster = rasters.get(src);
     const target = element.matches(interactive);
-    const text = element !== document.documentElement && element !== document.body
-      && [...element.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && child.textContent.trim());
-    if (!overflow && !image && !target && !text) continue;
+    const horizontal = element.scrollWidth > element.clientWidth + 1;
+    const verticalExcess = element.scrollHeight - element.clientHeight;
+    const text = (horizontal || verticalExcess > 0) && element !== document.documentElement && element !== document.body;
+    if (!overflow && !raster && !target && !text) continue;
     const bounds = element.getBoundingClientRect();
     if (!visible(element, bounds)) continue;
-    const right = bounds.right + window.scrollX;
-    if (overflow && right > rightmost && right <= scrollWidth + 1) {
-      rightmost = right;
-      offender = element;
+    if (overflow && bounds.right + window.scrollX > clientWidth) {
+      let parent = element.parentElement;
+      while (parent && !contributors.has(parent)) parent = parent.parentElement;
+      if (!parent) contributors.add(element);
     }
-    const smallTarget = target && (bounds.width < 24 || bounds.height < 24);
-    const style = text || smallTarget ? getComputedStyle(element) : null;
-    if (text && !scrollable.includes(style.overflowX) && !scrollable.includes(style.overflowY)
-      && (element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1)) {
-      add('text-clip', `Content ${element.scrollWidth}×${element.scrollHeight} px in ${element.clientWidth}×${element.clientHeight} px`, element);
+    const style = text || target ? getComputedStyle(element) : null;
+    if (text && textClipped(element, style, horizontal, verticalExcess)) {
+      add('text-clip', `Content ${element.scrollWidth}×${element.scrollHeight} px in ${element.clientWidth}×${element.clientHeight} px`, [element]);
     }
-    if (smallTarget && !inlineLink(element, style)) {
-      add('tap-target', `${+bounds.width.toFixed(2)}×${+bounds.height.toFixed(2)} CSS px (minimum 24×24)`, element);
+    if (target) {
+      const [width, height] = targetSize(element, bounds);
+      if ((width < 24 || height < 24) && !inlineLink(element, style)) {
+        add('tap-target', `${+width.toFixed(2)}×${+height.toFixed(2)} CSS px (minimum 24×24)`, [element]);
+      }
     }
-    if (image) {
-      const src = element.currentSrc || element.src;
+    if (raster) {
       const svg = /^data:image\/svg\+xml[;,]/i.test(src) || /\.svgz?$/i.test(new URL(src).pathname) || svgUrls.includes(src);
       const width = Math.round(bounds.width * window.devicePixelRatio);
       const height = Math.round(bounds.height * window.devicePixelRatio);
-      if (!svg && (element.naturalWidth < width || element.naturalHeight < height)) {
-        add('blurry-image', `Intrinsic ${element.naturalWidth}×${element.naturalHeight} px, rendered ${width}×${height} device px`, element);
+      if (!svg && (raster[0] < width || raster[1] < height)) {
+        add('blurry-image', `Intrinsic ${raster[0]}×${raster[1]} px, rendered ${width}×${height} device px`, [element]);
       }
     }
   }
-  if (overflow) add('overflow', `scrollWidth ${scrollWidth} px exceeds clientWidth ${clientWidth} px`, offender);
+  if (overflow) add('overflow', `scrollWidth ${scrollWidth} px exceeds clientWidth ${clientWidth} px`, [...contributors]);
   return { findings, ignored };
 }
 
@@ -197,7 +272,6 @@ async function sweepCell(context, base, route, viewport, outDir, selectors) {
   const findings = [];
   const ignored = [];
   const svgUrls = new Set();
-  let navigationFailed = false;
   function record(check, detail, matchText = detail) {
     const exempt = route.ignores.some((rule) => rule.check === check && (!rule.match || matchText.includes(rule.match)));
     (exempt ? ignored : findings).push({ check, detail });
@@ -208,7 +282,6 @@ async function sweepCell(context, base, route, viewport, outDir, selectors) {
   });
   page.on('pageerror', (error) => record('console', error.message));
   page.on('requestfailed', (request) => {
-    if (request.isNavigationRequest()) navigationFailed = true;
     record('network', `${request.url()} ${request.failure().errorText}`, request.url());
   });
   page.on('response', (response) => {
@@ -217,29 +290,45 @@ async function sweepCell(context, base, route, viewport, outDir, selectors) {
     if (/^image\/svg\+xml\b/i.test(response.headers()['content-type'] ?? '')) svgUrls.add(url);
   });
 
-  let loaded = true;
+  const requested = new URL(route.path, base);
+  let loaded = false;
+  let stage = 'Navigation';
   try {
-    await navigate(page, new URL(route.path, base).href);
+    await navigate(page, requested.href);
+    loaded = true;
+    if (route.waitFor) {
+      stage = `waitFor ${route.waitFor}`;
+      await page.waitForSelector(`css=${route.waitFor}`, { timeout: 10_000 });
+    }
+    stage = 'Scan';
+    const imageSizes = await page.evaluate(prepareImages);
+    const dom = await page.evaluate(scanPage, {
+      ignores: route.ignores.filter(({ check }) => !detailChecks.includes(check)),
+      svgUrls: [...svgUrls],
+      imageSizes,
+    });
+    findings.push(...dom.findings);
+    ignored.push(...dom.ignored);
   } catch (error) {
-    if (!navigationFailed) throw error;
-    loaded = false;
+    record('error', `${stage}: ${error.message}`);
   }
-  if (loaded && route.waitFor) await page.waitForSelector(`css=${route.waitFor}`, { timeout: 10_000 });
-  const dom = loaded ? await page.evaluate(scanPage, {
-    ignores: route.ignores.filter(({ check }) => !eventChecks.includes(check)),
-    svgUrls: [...svgUrls],
-  }) : { findings: [], ignored: [] };
-  const screenshot = `shots/${route.fileName}__${viewport.fileSize}.png`;
-  // Chromium can still be navigating to its internal error page after goto rejects.
-  const screenshotPage = loaded ? page : await context.newPage();
-  await screenshotPage.screenshot({ path: join(outDir, screenshot), fullPage: true });
-  return {
-    route: route.path,
-    viewport: viewport.label,
-    screenshot,
-    findings: [...findings, ...dom.findings],
-    ignored: [...ignored, ...dom.ignored],
-  };
+  if (loaded && !route.allowRedirect) {
+    const final = new URL(page.url()).pathname;
+    const normalize = (path) => path.replace(/\/+$/, '');
+    if (normalize(requested.pathname) !== normalize(final)) {
+      record('redirect', `${requested.pathname} redirected to ${final}`);
+    }
+  }
+  let screenshot = `shots/${route.fileName}__${viewport.fileSize}.png`;
+  try {
+    // Chromium can still be navigating to its internal error page after goto rejects.
+    const screenshotPage = loaded ? page : await context.newPage();
+    await screenshotPage.screenshot({ path: join(outDir, screenshot), fullPage: true, timeout: 10_000 });
+  } catch (error) {
+    record('error', `Screenshot: ${error.message}`);
+    screenshot = null;
+  }
+  return { route: route.path, viewport: viewport.label, screenshot, findings, ignored };
 }
 
 function summary(results, routes, viewports) {
@@ -262,8 +351,11 @@ function contactSheet(results, routes, viewports) {
       const findings = cell.findings.map(({ check, detail, selector }) => (
         `<li><strong>${check}</strong> ${escapeHtml(detail)}${selector ? ` <code>${escapeHtml(selector)}</code>` : ''}</li>`
       )).join('');
+      const screenshot = cell.screenshot
+        ? `<a href="${cell.screenshot}"><img src="${cell.screenshot}" alt="Full screenshot of ${escapeHtml(path)} at ${cell.viewport}" loading="lazy"></a>`
+        : '<p>Screenshot unavailable</p>';
       return `<td${findings ? ' class="fail"' : ''}>
-        <a href="${cell.screenshot}"><img src="${cell.screenshot}" alt="Full screenshot of ${escapeHtml(path)} at ${cell.viewport}" loading="lazy"></a>
+        ${screenshot}
         ${findings ? `<ul>${findings}</ul>` : ''}<p>${cell.ignored.length} ignored</p></td>`;
     }).join('');
     return `<tr><th scope="row">${escapeHtml(path)}</th>${cells}</tr>`;
@@ -295,7 +387,7 @@ export async function runSweep({ baseUrl, routes, viewports = defaultViewports, 
   if (typeof outDir !== 'string' || !outDir.trim()) throw new ConfigError('out directory must be a path');
   await mkdir(join(outDir, 'shots'), { recursive: true });
   const selectors = [...new Set(parsed.routes.flatMap(({ waitFor, ignores }) => (
-    [waitFor, ...ignores.filter(({ check }) => !eventChecks.includes(check)).map(({ match }) => match)].filter(Boolean)
+    [waitFor, ...ignores.filter(({ check }) => !detailChecks.includes(check)).map(({ match }) => match)].filter(Boolean)
   )))];
   const browser = await chromium.launch();
   const results = [];
