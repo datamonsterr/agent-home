@@ -1,0 +1,11 @@
+{
+  "name": "agent-home-quality-gates",
+  "private": true,
+  "type": "module",
+  "description": "Runtime deps for the reusable mutation and screens quality gates.",
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "minimatch": "11.0.12",
+    "playwright": "1.65.2"
+  }
+}

@@ -94,3 +94,48 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Scan full git history
         run: gitleaks git --config .gitleaks.toml --log-opts=--all --redact=100 .
+
+  quality-gates:
+    name: Quality gate tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Install gate and fixture dependencies
+        run: |
+          npm ci --prefix quality
+          npx --prefix quality playwright install --with-deps chromium
+          npm ci --prefix tests/fixtures/mutation-app
+      - name: Run gate tests (planted bugs must be caught)
+        env:
+          QUALITY_E2E: '1'
+        run: node --test tests/quality/*.test.mjs
+
+  screens-selftest:
+    name: Screens workflow self-test
+    uses: ./.github/workflows/screens.yml
+    with:
+      gates-ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      base-url: http://127.0.0.1:8080/clean.html
+      start-command: python3 -m http.server 8080 --bind 127.0.0.1 --directory tests/fixtures/screens-app
+      routes-file: tests/fixtures/screens-app/routes.clean.json
+      artifact-name: screens-selftest
+
+  mutation-selftest:
+    name: Mutation workflow self-test
+    uses: ./.github/workflows/mutation.yml
+    permissions:
+      contents: read
+      pull-requests: write
+    with:
+      gates-ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      working-directory: tests/fixtures/mutation-app
+      mutate: src/**/*.ts
+      critical: src/**
+      stryker-config: stryker.strong.config.json
+      full-run: true
+      artifact-name: mutation-selftest

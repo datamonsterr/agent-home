@@ -1,0 +1,9 @@
+{
+  "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.strong.config.ts" },
+  "mutate": ["src/**/*.ts"],
+  "reporters": ["html", "json", "clear-text"],
+  "thresholds": { "high": 80, "low": 60, "break": null },
+  "jsonReporter": { "fileName": "reports/strong/mutation.json" },
+  "htmlReporter": { "fileName": "reports/strong/index.html" }
+}

@@ -47,9 +47,18 @@ The [MCP manifest](manifest/mcp.json) shows which harnesses use each service. Ad
 
 `bin/skills-sync` restores vendored skills to the OtherSkill bank. Use `--dry-run` to preview, `--check` to report drift, `--only <name>` to select one skill, or `--bank-dir <path>` to choose the bank.
 
+## Quality gates for other repos
+
+Two reusable workflows (`workflow_call`) that any repo can pin by tag:
+
+- [`mutation.yml`](.github/workflows/mutation.yml): StrykerJS on changed files in PRs (incremental), full run otherwise. Fails when changed **critical** files score under the threshold (default 80).
+- [`screens.yml`](.github/workflows/screens.yml): Playwright sweep of routes x viewports. Fails on horizontal overflow, clipped text, tap targets under 24x24, console errors, failed requests, and blurry images. Uploads screenshots and a contact sheet.
+
+Adoption and failure reading: [`quality-gates` skill](skills/bank/quality-gates/SKILL.md). Lines for worker specs: [`docs/worker-gates.md`](docs/worker-gates.md).
+
 ## Checks
 
-[CI](.github/workflows/ci.yml) runs ShellCheck, consistency tests, Arch and Ubuntu dry runs, and Gitleaks. Run the consistency tests with `bash tests/test_consistency.sh`. To enable the local commit hook, install Gitleaks and run `git config core.hooksPath .githooks`.
+[CI](.github/workflows/ci.yml) runs ShellCheck, consistency tests, Arch and Ubuntu dry runs, Gitleaks, the quality-gate tests, and self-tests of both reusable workflows. Run the consistency tests with `bash tests/test_consistency.sh`. To enable the local commit hook, install Gitleaks and run `git config core.hooksPath .githooks`.
 
 ## License
 

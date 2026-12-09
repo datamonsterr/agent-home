@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Needs session</title>
+<p id="state">checking</p>
+<script>
+  const ok = localStorage.getItem('fixture-session') === 'yes' && document.cookie.includes('fixture-cookie=1');
+  document.getElementById('state').textContent = ok ? 'signed in' : 'signed out';
+  if (!ok) console.error('fixture: no session');
+</script>
+</html>

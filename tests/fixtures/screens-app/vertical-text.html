@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Vertical text and accessible labels</title>
+<style>
+  .sr-only { position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap }
+  #sr-parent { position:absolute;width:80px;height:20px;clip-path:inset(50%) }
+  #sr-child { display:block;width:40px;overflow:hidden;white-space:nowrap }
+  #tight-visible { font:40px/12px sans-serif }
+  #tight-hidden { font:36px/24px sans-serif;overflow:hidden }
+  #real-clip { height:20px;line-height:20px;overflow:hidden }
+</style>
+<span id="sr-only" class="sr-only">Hidden accessible name</span>
+<span id="sr-parent"><span id="sr-child">Another accessible name</span></span>
+<div id="tight-visible">Large text</div>
+<div id="tight-hidden">Large text</div>
+<div id="real-clip"><span>First line<br>Second line<br>Third line</span></div>
+</html>
