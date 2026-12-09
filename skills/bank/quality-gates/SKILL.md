@@ -16,7 +16,7 @@ A test, property, or check counts only once it has caught a planted bug. Before 
 
 ## Adopt in a repo (3 steps)
 
-1. Mutation: add devDeps `@stryker-mutator/core` + the runner (`@stryker-mutator/vitest-runner` or `jest-runner`) and a `stryker.config.json` with `testRunner` set. Screens: add `.quality/routes.json` (array of paths or `{path, name, waitFor, ignore}` objects).
+1. Mutation: add devDeps `@stryker-mutator/core` + the runner (`@stryker-mutator/vitest-runner` or `jest-runner`) and a `stryker.config.json` with `testRunner` set. Screens: add `.quality/routes.json` (array of paths or `{path, name, waitFor, ignore}` objects; for signed-in pages use the object form `{storageState, initScript, routes}` with paths relative to the routes file to seed a mock session).
 2. Add `.github/workflows/quality.yml` calling the workflows (pin the same tag in `uses:` and `gates-ref`):
    ```yaml
    on: { pull_request: {}, schedule: [{ cron: "0 3 * * 1" }] }

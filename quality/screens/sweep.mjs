@@ -1,5 +1,5 @@
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { chromium, errors } from 'playwright';
@@ -37,6 +37,11 @@ function config({ baseUrl, routes, viewports }) {
     throw new ConfigError('routes must be a non-empty array');
   }
   const globalIgnores = parseIgnores(routeConfig.ignore);
+  for (const key of ['storageState', 'initScript']) {
+    if (routeConfig[key] !== undefined && (typeof routeConfig[key] !== 'string' || !routeConfig[key].trim())) {
+      throw new ConfigError(`${key} must be a file path`);
+    }
+  }
   const names = new Set();
   const parsedRoutes = routeConfig.routes.map((entry) => {
     const { path, name, waitFor, ignore } = (typeof entry === 'string' ? { path: entry } : entry) ?? {};
@@ -77,7 +82,10 @@ function config({ baseUrl, routes, viewports }) {
     sizes.add(size);
     return { width, height, dpr, label, fileSize };
   });
-  return { base, routes: parsedRoutes, viewports: parsedViewports };
+  return {
+    base, routes: parsedRoutes, viewports: parsedViewports,
+    storageState: routeConfig.storageState, initScript: routeConfig.initScript,
+  };
 }
 
 function scanPage({ ignores, svgUrls }) {
@@ -279,8 +287,11 @@ function contactSheet(results, routes, viewports) {
 </html>\n`;
 }
 
-export async function runSweep({ baseUrl, routes, viewports = defaultViewports, outDir = 'screens-report' }) {
+// storageState / initScript paths in routes.json resolve against routesDir (the routes file's directory in the CLI).
+export async function runSweep({ baseUrl, routes, viewports = defaultViewports, outDir = 'screens-report', routesDir = '.' }) {
   const parsed = config({ baseUrl, routes, viewports });
+  const storageState = parsed.storageState && resolve(routesDir, parsed.storageState);
+  const initScript = parsed.initScript && resolve(routesDir, parsed.initScript);
   if (typeof outDir !== 'string' || !outDir.trim()) throw new ConfigError('out directory must be a path');
   await mkdir(join(outDir, 'shots'), { recursive: true });
   const selectors = [...new Set(parsed.routes.flatMap(({ waitFor, ignores }) => (
@@ -292,8 +303,9 @@ export async function runSweep({ baseUrl, routes, viewports = defaultViewports, 
     for (const route of parsed.routes) {
       for (const viewport of parsed.viewports) {
         const { width, height, dpr } = viewport;
-        const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr });
+        const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr, storageState });
         try {
+          if (initScript) await context.addInitScript({ path: initScript });
           results.push(await sweepCell(context, parsed.base, route, viewport, outDir, selectors));
           selectors.length = 0;
         } finally {
@@ -328,7 +340,7 @@ async function cli() {
     throw new ConfigError(error.message);
   }
   const { results, failed } = await runSweep({
-    baseUrl: values['base-url'], routes, viewports: values.viewports, outDir: values.out,
+    baseUrl: values['base-url'], routes, viewports: values.viewports, outDir: values.out, routesDir: dirname(values.routes),
   });
   const routeCount = Array.isArray(routes) ? routes.length : routes.routes.length;
   const totals = summary(results, routeCount, results.length / routeCount);

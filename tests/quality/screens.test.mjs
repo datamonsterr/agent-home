@@ -137,3 +137,22 @@ test('CLI exits 2 for invalid usage or configuration', async () => {
   await assert.rejects(exec(process.execPath, [cli]), { code: 2 });
   await assert.rejects(exec(process.execPath, [cli, '--base-url', baseUrl, '--routes', fileURLToPath(new URL('routes.json', fixture)), '--viewports', '0x800']), { code: 2 });
 });
+
+test('storageState and initScript in routes.json seed a session before each page', async () => {
+  const dir = await mkdtemp(join(temp, 'session-'));
+  await writeFile(join(dir, 'init.js'), "localStorage.setItem('fixture-session', 'yes');\n");
+  await writeFile(join(dir, 'state.json'), JSON.stringify({
+    cookies: [{ name: 'fixture-cookie', value: '1', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }],
+    origins: [],
+  }));
+  const signedOut = await runSweep({ baseUrl, routes: ['/needs-session.html'], viewports: '360x800', outDir: join(dir, 'out-a') });
+  assert.ok(signedOut.results[0].findings.some(({ check }) => check === 'console'));
+  const signedIn = await runSweep({
+    baseUrl,
+    routes: { storageState: 'state.json', initScript: 'init.js', routes: ['/needs-session.html'] },
+    routesDir: dir,
+    viewports: '360x800',
+    outDir: join(dir, 'out-b'),
+  });
+  assert.deepEqual(signedIn.results[0].findings, []);
+});
