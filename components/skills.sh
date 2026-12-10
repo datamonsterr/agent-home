@@ -91,6 +91,10 @@ main() {
           path=$AH_ROOT/$(jq -r .path <<<"$row")
           skills_add "$path" --category "$c" ;;
         orca-bundle)
+          # Hosts that skip the orca component (e.g. WSL driven by Windows Orca) have no orca-ide.
+          if ! have orca-ide && [ "$DRY_RUN" != 1 ]; then
+            warn "skip $c/$name: orca-ide not installed"; continue
+          fi
           if [ "$DRY_RUN" = 1 ]; then
             run orca-ide skills get "$name" --full
           else
