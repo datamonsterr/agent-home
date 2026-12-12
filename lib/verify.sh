@@ -89,7 +89,7 @@ verify() {
       [.result.automations[]?.name] as $names | ($expected - $names | length == 0)' <<<"$automations"
   else warn "Orca runtime unavailable; automation state unknown"; fi
   if have systemctl && install_env systemctl --user show-environment >/dev/null 2>&1; then
-    for mode in so.service tkmd.service mem-guard.service cargo-target-prune.timer; do
+    for mode in so.service tkmd.service mem-guard.service cargo-target-prune.timer disk-clean.timer; do
       if install_env systemctl --user is-active --quiet "$mode" && install_env systemctl --user is-enabled --quiet "$mode"; then
         ok "$mode enabled and active"
       else warn "$mode inactive or disabled"; fi

@@ -221,6 +221,15 @@
       "license": "MIT"
     },
     {
+      "name": "disk-cleanup",
+      "action": "vendor",
+      "categories": [
+        "devops"
+      ],
+      "path": "skills/bank/disk-cleanup",
+      "license": "owner-authored"
+    },
+    {
       "name": "dispatching-parallel-agents",
       "action": "vendor",
       "categories": [

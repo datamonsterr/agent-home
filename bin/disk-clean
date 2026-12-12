@@ -1,0 +1,555 @@
+#!/usr/bin/env python3
+"""disk-clean: find and remove rebuildable disk usage left by coding agents.
+
+  disk-clean report                 where the space is, and what is safe to remove
+  disk-clean clean [--dry-run]      remove what is safe now (idle build output, stale scratchpads,
+                                    merged SO run worktrees; tool caches when space is low)
+  disk-clean clean --full           also tool caches and active-looking-but-idle caches
+  disk-clean worktree PATH          remove build output inside one worktree now (Orca archive hook)
+
+Never removes: source, git data of unmerged work, anything a running process, cargo lock, live
+Orca worker or active SO run is using. Config (env): DISK_CLEAN_ROOTS (path list), DISK_CLEAN_LOW_GB
+(default 20), DISK_CLEAN_TARGET_IDLE_H (6), DISK_CLEAN_MODULES_IDLE_H (24),
+DISK_CLEAN_SCRATCH_IDLE_H (48).
+"""
+
+import argparse
+from contextlib import suppress
+import fcntl
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+
+HOME = Path.home()
+GB = 1_000_000_000
+CARGO_TAG = b'Signature: 8a477f597d28d172789f06886806bc55'
+CARGO_LOCKS = ('.cargo-lock', '.cargo-build-lock', '.cargo-artifact-lock')
+SO_FINISHED = {'succeeded', 'failed', 'cancelled', 'canceled'}
+SO_SETTLED = SO_FINISHED | {'pending_review', 'completed', 'done', 'accepted', 'rejected',
+                            'merged', 'exited', 'abandoned'}
+SKIP_WALK = {'.git', 'node_modules', '.venv', 'proc', 'go-build', 'sccache', '_cacache', 'ms-playwright',
+             'mise', 'uv', 'pnpm', 'registry', 'git'}
+
+
+def env_num(name, default):
+    try:
+        return float(os.environ.get(name, default))
+    except ValueError:
+        return float(default)
+
+
+def cache_home():
+    return Path(os.environ.get('XDG_CACHE_HOME') or HOME / '.cache')
+
+
+def default_roots():
+    raw = os.environ.get('DISK_CLEAN_ROOTS')
+    if raw:
+        return [Path(p) for p in raw.split(os.pathsep) if p]
+    return [HOME / 'orca', HOME / 'dev', cache_home(), Path('/media/storage/cache')]
+
+
+# ---------------------------------------------------------------- measuring
+
+def measure(path, skip=()):
+    """Allocated bytes and newest mtime under path (no symlinks followed), skipping dir names."""
+    total, newest = 0, 0.0
+    stack = [str(path)]
+    while stack:
+        p = stack.pop()
+        try:
+            st = os.lstat(p)
+        except OSError:
+            continue
+        total += st.st_blocks * 512
+        newest = max(newest, st.st_mtime)
+        if os.path.isdir(p) and not os.path.islink(p):
+            with suppress(OSError):
+                stack.extend(os.path.join(p, n) for n in os.listdir(p) if n not in skip)
+    return total, newest
+
+
+def human(n):
+    return f'{n / GB:6.1f}G'
+
+
+def free_bytes():
+    """Free space that matters: the Linux root, and on WSL also the Windows drive holding the vhdx."""
+    out = {}
+    for mount in ('/', '/mnt/c'):
+        with suppress(OSError):
+            st = os.statvfs(mount)
+            if mount == '/mnt/c' and st.f_blocks == 0:
+                continue
+            out[mount] = st.f_bavail * st.f_frsize
+    return out
+
+
+def is_wsl():
+    with suppress(OSError):
+        return 'microsoft' in Path('/proc/sys/kernel/osrelease').read_text().lower()
+    return False
+
+
+# ---------------------------------------------------------------- in-use detection
+
+def own_lineage():
+    pids, pid = set(), os.getpid()
+    while pid > 1:
+        pids.add(pid)
+        try:
+            stat = Path(f'/proc/{pid}/stat').read_text()
+            pid = int(stat.rsplit(')', 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+    return pids
+
+
+def process_paths():
+    """cwd, open files and mapped files of every readable process except this one's lineage."""
+    mine, paths = own_lineage(), set()
+    for entry in os.scandir('/proc'):
+        if not entry.name.isdigit() or int(entry.name) in mine:
+            continue
+        base = entry.path
+        with suppress(OSError):
+            paths.add(os.readlink(f'{base}/cwd'))
+        with suppress(OSError):
+            for fd in os.listdir(f'{base}/fd'):
+                with suppress(OSError):
+                    paths.add(os.readlink(f'{base}/fd/{fd}').removesuffix(' (deleted)'))
+        with suppress(OSError):
+            for line in Path(f'{base}/maps').read_text().splitlines():
+                parts = line.split(None, 5)
+                if len(parts) == 6 and parts[5].startswith('/'):
+                    paths.add(parts[5].removesuffix(' (deleted)'))
+    return paths
+
+
+def uses(paths, directory):
+    d = str(directory).rstrip('/')
+    return any(p == d or p.startswith(d + '/') for p in paths)
+
+
+def cargo_lock_busy(target):
+    dirs = [Path(target)]
+    for _ in range(2):
+        dirs += [c for d in list(dirs) for c in subdirs(d)]
+    for d in set(dirs):
+        for name in CARGO_LOCKS:
+            with suppress(OSError):
+                fd = os.open(d / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return True
+                finally:
+                    os.close(fd)
+    return False
+
+
+def subdirs(d):
+    try:
+        return [Path(e.path) for e in os.scandir(d) if e.is_dir(follow_symlinks=False)]
+    except OSError:
+        return []
+
+
+def run(cmd, cwd=None, timeout=60):
+    try:
+        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def parse_orca_live(text):
+    live = []
+    for line in (text or '').splitlines():
+        fields = line.split()
+        if 'liveness=live' in fields:
+            for f in fields:
+                if f.startswith('workspace='):
+                    live.append(f.split('::')[-1])
+    return live
+
+
+def parse_so_runs(text):
+    with suppress(ValueError, TypeError):
+        return json.loads(text or '[]')
+    return []
+
+
+class Agents:
+    """Live Orca workers and SO runs; a missing CLI contributes nothing."""
+
+    def __init__(self, orca_text=None, so_runs=None):
+        if orca_text is None:
+            orca_text = run(['orca', 'orchestration', 'worker-list', '--environment', 'local'])
+        if so_runs is None:
+            so_runs = parse_so_runs(run(['so', '--json', 'worktrees', 'list']))
+        self.live = [p.rstrip('/') for p in parse_orca_live(orca_text)]
+        self.so_runs = so_runs
+        self.so_active = [r['path'].rstrip('/') for r in so_runs
+                          if r.get('state') not in SO_SETTLED and r.get('path')]
+
+    def busy(self, worktree):
+        w = str(worktree).rstrip('/')
+        for live in self.live:
+            family = live + '-worktrees/'
+            if w == live or w.startswith(live + '/') or w.startswith(family):
+                return True
+        return any(w == a or w.startswith(a + '/') for a in self.so_active)
+
+
+def worktree_of(path):
+    for p in [Path(path), *Path(path).parents]:
+        if (p / '.git').exists():
+            return p
+    return None
+
+
+def git_activity(worktree):
+    git = Path(worktree) / '.git'
+    with suppress(OSError):
+        if git.is_file():
+            git = (Path(worktree) / git.read_text().split('gitdir:', 1)[1].strip()).resolve()
+    times = [0.0]
+    for name in ('index', 'HEAD'):
+        with suppress(OSError):
+            times.append((git / name).stat().st_mtime)
+    return max(times)
+
+
+# ---------------------------------------------------------------- discovery
+
+def find_build_dirs(roots, max_depth=9):
+    """Cargo target dirs (CACHEDIR.TAG) and node_modules dirs under roots."""
+    found = []
+    for root in roots:
+        stack = [(Path(root), 0)]
+        while stack:
+            d, depth = stack.pop()
+            try:
+                entries = list(os.scandir(d))
+            except OSError:
+                continue
+            names = {e.name for e in entries}
+            if 'CACHEDIR.TAG' in names and is_cargo_tag(d / 'CACHEDIR.TAG'):
+                found.append(('cargo', d))
+                continue
+            for e in entries:
+                if not e.is_dir(follow_symlinks=False):
+                    continue
+                if e.name == 'node_modules':
+                    found.append(('node', Path(e.path)))
+                elif e.name not in SKIP_WALK and depth < max_depth:
+                    stack.append((Path(e.path), depth + 1))
+    return found
+
+
+def is_cargo_tag(path):
+    with suppress(OSError):
+        with open(path, 'rb') as f:
+            return f.read(len(CARGO_TAG)) == CARGO_TAG
+    return False
+
+
+def is_so_run_worktree(worktree, so_runs):
+    w = str(worktree).rstrip('/')
+    return any(r.get('path', '').rstrip('/') == w for r in so_runs) or Path(w).parent.name.endswith('-worktrees')
+
+
+def scratch_sessions():
+    """Claude per-session temp dirs: <cache>/tmp/claude-<uid>/<project>/<session>."""
+    base = cache_home() / 'tmp' / f'claude-{os.getuid()}'
+    out = []
+    for project in subdirs(base):
+        if not project.name.startswith('-'):
+            continue
+        out.extend(subdirs(project))
+    return out
+
+
+def contains_git(d, limit=6):
+    stack = [(Path(d), 0)]
+    while stack:
+        p, depth = stack.pop()
+        if (p / '.git').exists():
+            return True
+        if depth < limit:
+            stack.extend((c, depth + 1) for c in subdirs(p) if c.name not in ('node_modules', 'target'))
+    return False
+
+
+# ---------------------------------------------------------------- decisions
+
+class Item:
+    def __init__(self, kind, path, owner=None):
+        self.kind, self.path, self.owner = kind, Path(path), owner
+        self.bytes, self.mtime = 0, 0.0
+        self.verdict, self.reason = 'keep', ''
+
+
+def decide(item, now, idle_h, in_use):
+    """Pure decision: remove when not in use and idle for idle_h hours."""
+    if in_use:
+        return 'keep', 'in use'
+    age_h = (now - item.mtime) / 3600
+    if age_h < idle_h:
+        return 'keep', f'active {age_h:.0f}h ago'
+    return 'remove', f'idle {age_h:.0f}h'
+
+
+def collect(args, agents, paths, now, low):
+    items = []
+    target_idle = 1 if low else env_num('DISK_CLEAN_TARGET_IDLE_H', 6)
+    modules_idle = 6 if low else env_num('DISK_CLEAN_MODULES_IDLE_H', 24)
+    scratch_idle = 12 if low else env_num('DISK_CLEAN_SCRATCH_IDLE_H', 48)
+    user_cargo_cache = cache_home() / 'cargo-target'
+    for kind, path in find_build_dirs(default_roots()):
+        wt = worktree_of(path.parent)
+        if kind == 'node' and not args.full and not (wt and is_so_run_worktree(wt, agents.so_runs)):
+            continue  # Orca worktrees keep their node_modules unless --full: reinstalling is slow.
+        if path == user_cargo_cache and not (args.full or low):
+            continue  # cargo-target-prune owns the user's shared cache.
+        it = Item(kind, path, wt)
+        it.bytes, it.mtime = measure(path)
+        if wt:
+            it.mtime = max(it.mtime, git_activity(wt))
+        busy = (uses(paths, path) or (wt is not None and (uses(paths, wt) or agents.busy(wt)))
+                or (kind == 'cargo' and cargo_lock_busy(path)))
+        it.verdict, it.reason = decide(it, now, target_idle if kind == 'cargo' else modules_idle, busy)
+        items.append(it)
+    for session in scratch_sessions():
+        it = Item('scratch', session)
+        it.bytes, it.mtime = measure(session, skip=('target', 'node_modules'))
+        if contains_git(session):
+            it.verdict, it.reason = 'keep', 'holds a git worktree (its build output is cleaned separately)'
+        else:
+            it.verdict, it.reason = decide(it, now, scratch_idle, uses(paths, session))
+        items.append(it)
+    items.extend(so_worktree_items(agents, paths, now))
+    return items
+
+
+def so_worktree_items(agents, paths, now):
+    """Finished SO run worktrees whose branch is merged elsewhere and whose tree is clean."""
+    out = []
+    for r in agents.so_runs:
+        path, branch = r.get('path'), r.get('branch')
+        if not (r.get('exists') and path and branch and Path(path).is_dir()):
+            continue
+        it = Item('so-worktree', path, Path(path))
+        it.branch = branch
+        # Build output inside is listed (and removed) as its own item.
+        it.bytes, it.mtime = measure(path, skip=('target', 'node_modules'))
+        it.mtime = max(it.mtime, git_activity(path))
+        if r.get('state') not in SO_FINISHED:
+            it.reason = f"run {r.get('state')}"
+        elif uses(paths, path) or agents.busy(path):
+            it.reason = 'in use'
+        elif run(['git', 'status', '--porcelain'], cwd=path) != '':
+            it.reason = 'uncommitted changes'
+        elif not branch_merged(path, branch):
+            it.reason = 'branch not merged into another branch'
+        elif now - it.mtime < 24 * 3600:
+            it.reason = 'finished less than 24h ago'
+        else:
+            it.verdict, it.reason = 'remove', f"run {r.get('state')}, merged, clean"
+        out.append(it)
+    return out
+
+
+def branch_merged(worktree, branch):
+    refs = run(['git', 'for-each-ref', '--contains', branch, '--format=%(refname)',
+                'refs/heads', 'refs/remotes'], cwd=worktree)
+    if refs is None:
+        return False
+    return any(r and r != f'refs/heads/{branch}' and not r.startswith('refs/heads/so/')
+               for r in refs.splitlines())
+
+
+# ---------------------------------------------------------------- actions
+
+def remove(it, dry):
+    if dry:
+        return True
+    if it.kind == 'so-worktree':
+        repo = run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], cwd=it.path)
+        if repo is None or run(['git', 'worktree', 'remove', str(it.path)], cwd=it.path) is None:
+            return False
+        run(['git', '-C', str(Path(repo.strip()).parent), 'branch', '-D', it.branch])
+        return True
+    try:
+        shutil.rmtree(it.path)
+        return True
+    except OSError as exc:
+        print(f'disk-clean: cannot remove {it.path}: {exc}', file=sys.stderr)
+        return False
+
+
+def tool_caches():
+    """(name, path, command) for caches their own tools can trim."""
+    return [
+        ('go build cache', cache_home() / 'go-build', ['go', 'clean', '-cache']),
+        ('npm cache', HOME / '.npm/_cacache', ['npm', 'cache', 'clean', '--force']),
+        ('pnpm store', HOME / '.local/share/pnpm/store', ['pnpm', 'store', 'prune']),
+        ('uv cache', cache_home() / 'uv', ['uv', 'cache', 'prune']),
+        ('playwright browsers', cache_home() / 'ms-playwright', None),
+        ('sccache (self-capped)', cache_home() / 'sccache', None),
+    ]
+
+
+def lock():
+    path = cache_home() / 'disk-clean.lock'
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return None
+    return fd
+
+
+def low_space(free):
+    """Low when the Linux root is short. A full Windows drive under WSL is not a reason to delete
+    more: freed blocks stay inside the vhdx until it is compacted (see print_free)."""
+    return free.get('/', GB * 10**6) < env_num('DISK_CLEAN_LOW_GB', 20) * GB
+
+
+def print_free(free):
+    for mount, avail in free.items():
+        label = 'Windows drive (holds the WSL vhdx)' if mount == '/mnt/c' else 'Linux root'
+        print(f'free {human(avail)}  {mount}  {label}')
+    if is_wsl() and free.get('/mnt/c', GB * 1000) < 20 * GB and free.get('/', 0) > 100 * GB:
+        print('note: Windows is low but Linux has room: the WSL vhdx needs compacting '
+              '(see the disk-cleanup skill, "WSL"). Deleting more inside Linux will not help.')
+
+
+def cmd_clean(args):
+    fd = lock()
+    if fd is None:
+        print('disk-clean: another run is active; skipped')
+        return 0
+    free = free_bytes()
+    low = low_space(free) or args.low
+    now, agents, paths = time.time(), Agents(), process_paths()
+    items = collect(args, agents, paths, now, low)
+    freed = 0
+    for it in sorted(items, key=lambda i: -i.bytes):
+        if not it.path.exists():
+            continue  # inside something removed earlier in this pass
+        if it.verdict != 'remove':
+            if args.verbose or args.dry_run:
+                print(f'keep    {human(it.bytes)}  {it.kind:<11} {it.path}  ({it.reason})')
+            continue
+        # Re-check right before deleting.
+        if not args.dry_run and it.kind != 'so-worktree':
+            again = process_paths()
+            if uses(again, it.path) or (it.owner and uses(again, it.owner)) or \
+               (it.kind == 'cargo' and cargo_lock_busy(it.path)):
+                print(f'keep    {human(it.bytes)}  {it.kind:<11} {it.path}  (became busy)')
+                continue
+        if remove(it, args.dry_run):
+            freed += it.bytes
+            verb = 'would remove' if args.dry_run else 'removed'
+            print(f'{verb} {human(it.bytes)}  {it.kind:<11} {it.path}  ({it.reason})')
+    if args.full or low:
+        for name, path, command in tool_caches():
+            if command is None or not path.exists():
+                continue
+            size, _ = measure(path)
+            if size < GB:
+                continue
+            if not args.dry_run:
+                ok = shutil.which(command[0]) and run(command, timeout=600) is not None
+                if not ok and path.name == 'go-build' and not uses(process_paths(), path):
+                    # A go shim without a version (mise) cannot run `go clean`; the cache is
+                    # plain files that go rebuilds, so drop them directly.
+                    shutil.rmtree(path, ignore_errors=True)
+                size -= measure(path)[0]
+            freed += max(size, 0)
+            print(f"{'would trim' if args.dry_run else 'trimmed'} {human(max(size, 0))}  {name}")
+    print(f"disk-clean: {'would free' if args.dry_run else 'freed'} {human(freed).strip()}"
+          f"{' (low-space mode)' if low else ''}")
+    print_free(free_bytes())
+    return 0
+
+
+def cmd_report(args):
+    print_free(free_bytes())
+    args.full = True
+    now, agents, paths = time.time(), Agents(), process_paths()
+    items = collect(args, agents, paths, now, low=False)
+    groups = {}
+    for it in items:
+        key = (it.kind, 'removable now' if it.verdict == 'remove' else 'kept')
+        groups.setdefault(key, []).append(it)
+    print('\nby category:')
+    for (kind, state), its in sorted(groups.items(), key=lambda kv: -sum(i.bytes for i in kv[1])):
+        print(f'  {human(sum(i.bytes for i in its))}  {kind:<11} {state:<14} ({len(its)} dirs)')
+    print('\nlargest items:')
+    for it in sorted(items, key=lambda i: -i.bytes)[:args.top]:
+        print(f'  {human(it.bytes)}  {it.kind:<11} {it.verdict:<6} {it.path}  ({it.reason})')
+    print('\ntool caches (trimmed by `clean --full` or when space is low):')
+    for name, path, _ in tool_caches():
+        if path.exists():
+            print(f'  {human(measure(path)[0])}  {name}  {path}')
+    print('\nnext: `disk-clean clean --dry-run`, then `disk-clean clean` (add --full for caches).')
+    return 0
+
+
+def cmd_worktree(args):
+    """Remove build output inside one worktree now (no idle wait), unless something uses it."""
+    root = Path(args.path).resolve()
+    agents, paths = Agents(), process_paths()
+    freed = 0
+    for kind, path in find_build_dirs([root], max_depth=4):
+        if uses(paths, path) or (kind == 'cargo' and cargo_lock_busy(path)):
+            print(f'keep {path} (in use)')
+            continue
+        if agents.so_active and any(str(path).startswith(a + '/') for a in agents.so_active):
+            print(f'keep {path} (active SO run)')
+            continue
+        size, _ = measure(path)
+        it = Item(kind, path)
+        if remove(it, args.dry_run):
+            freed += size
+            print(f"{'would remove' if args.dry_run else 'removed'} {human(size)}  {path}")
+    print(f"disk-clean: {'would free' if args.dry_run else 'freed'} {human(freed).strip()} in {root}")
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    r = sub.add_parser('report', help='show where the space is')
+    r.add_argument('--top', type=int, default=20)
+    r.add_argument('--verbose', action='store_true')
+    c = sub.add_parser('clean', help='remove what is safe to remove')
+    c.add_argument('--dry-run', '-n', action='store_true')
+    c.add_argument('--full', action='store_true', help='also tool caches, Orca node_modules')
+    c.add_argument('--low', action='store_true', help='act as if space were low (shorter idle times)')
+    c.add_argument('--verbose', '-v', action='store_true')
+    w = sub.add_parser('worktree', help='remove build output in one worktree now')
+    w.add_argument('path')
+    w.add_argument('--dry-run', '-n', action='store_true')
+    args = ap.parse_args(argv)
+    if sys.platform != 'linux':
+        print('disk-clean: Linux only')
+        return 0
+    if args.cmd == 'report':
+        args.low = False
+        return cmd_report(args)
+    if args.cmd == 'worktree':
+        return cmd_worktree(args)
+    return cmd_clean(args)
+
+
+if __name__ == '__main__':
+    sys.exit(main())
