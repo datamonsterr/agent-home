@@ -32,6 +32,8 @@ done < <(find config -name '*.json.tmpl' | sort)
 echo "==> 3. Validate Python scripts compile"
 b=$fail
 python3 -m py_compile bin/cargo-target-prune || err "py_compile failed: bin/cargo-target-prune"
+python3 -m py_compile bin/disk-clean || err "py_compile failed: bin/disk-clean"
+python3 -m unittest -q tests/test_disk_clean.py >/dev/null 2>&1 || err "unit tests failed: tests/test_disk_clean.py"
 [ "$fail" -eq "$b" ] && pass "Python helper scripts compile cleanly"
 
 echo "==> 4. Validate manifest/tools.json components and env vars"

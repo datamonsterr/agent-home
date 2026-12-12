@@ -26,20 +26,28 @@ main() {
 
 configure_claude_settings() (
   local src=$1 settings=$HOME/.claude/settings.json hook=$HOME/.claude/hooks/mem-admission.sh command='' tmp
+  local clean_hook=$HOME/.claude/hooks/disk-clean-trigger.sh clean_command=''
   place_config_file "$src/hooks/mem-admission.sh" "$hook" 0755
+  place_config_file "$src/hooks/disk-clean-trigger.sh" "$clean_hook" 0755
   if [ "$DRY_RUN" = 1 ]; then merge_json "$src/settings.json.tmpl" "$settings"; return; fi
   if keep_config_directory_symlink "$settings" || keep_config_symlink "$settings"; then return 0; fi
   if ! keep_config_directory_symlink "$hook" && ! keep_config_symlink "$hook" &&
     [ -f "$hook" ] && [ -x "$hook" ] && cmp -s "$src/hooks/mem-admission.sh" "$hook"; then
     printf -v command '%q' "$hook"
   fi
+  if [ -x "$clean_hook" ] && cmp -s "$src/hooks/disk-clean-trigger.sh" "$clean_hook"; then
+    printf -v clean_command '%q' "$clean_hook"
+  fi
   tmp=$(mktemp)
   trap 'rm -f -- "$tmp"' EXIT
   # shellcheck disable=SC2016
-  render "$src/settings.json.tmpl" | install_env jq --arg command "$command" '
-    if $command == "" then . else
+  render "$src/settings.json.tmpl" | install_env jq --arg command "$command" --arg clean "$clean_command" '
+    (if $command == "" then . else
       .hooks.PreToolUse += [{matcher:"Bash",hooks:[{type:"command",command:$command,timeout:5}]}]
-    end' >"$tmp"
+    end)
+    | (if $clean == "" then . else
+      .hooks.SessionEnd += [{hooks:[{type:"command",command:$clean,timeout:5}]}]
+    end)' >"$tmp"
   merge_json "$tmp" "$settings"
 )
 

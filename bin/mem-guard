@@ -18,8 +18,12 @@ INTERVAL=${INTERVAL:-2}
 WARN_COOLDOWN=${WARN_COOLDOWN:-300}
 FREEZE_COOLDOWN=${FREEZE_COOLDOWN:-10}
 CALM_HOLD=${CALM_HOLD:-30}
+# Frozen builds still hold their memory. When nothing else heavy is running and memory has not
+# recovered for this long, the frozen trees are what uses it: resume them one at a time.
+STUCK_SECS=${STUCK_SECS:-180}
 # Top-level commands whose whole process tree gets frozen, youngest first.
-HEAVY_RE=${HEAVY_RE:-'^(cargo|rustc|npm|pnpm|bun|node|python3?|pytest|playwright|chrome|chrome-headless|go|tsc|vite|next-server)$'}
+# sccache runs rustc for every cargo client: its server is the tree root, never a lone rustc.
+HEAVY_RE=${HEAVY_RE:-'^(sccache|cargo|rustc|npm|pnpm|bun|node|python3?|pytest|playwright|chrome|chrome-headless|go|tsc|vite|next-server)$'}
 
 STATE_DIR="${XDG_RUNTIME_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}}/mem-guard"
 FROZEN="$STATE_DIR/frozen"
@@ -65,6 +69,7 @@ pick_target() {
     pcomm=$(cat "/proc/$ppid/comm" 2>/dev/null)
     [[ "$pcomm" =~ $HEAVY_RE ]] && continue
     is_frozen "$pid" && continue
+    [ "$pid" = "${stuck_pid:-}" ] && continue
     [ "$(tree_rss_mb "$pid")" -lt 300 ] && continue
     st=$(start_time "$pid")
     if [ -n "$st" ] && [ "$st" -gt "$best_start" ]; then best=$pid; best_start=$st; fi
@@ -88,6 +93,7 @@ resume_one() {
   read -r pid st <<<"$line"
   sed -i '1d' "$FROZEN"
   [ "$(start_time "$pid")" = "$st" ] || return 0  # process gone or pid reused
+  resumed_pid=$pid
   mapfile -t desc < <(descendants "$pid")
   kill -CONT "$pid" 2>/dev/null || true
   [ "${#desc[@]}" -gt 0 ] && kill -CONT "${desc[@]}" 2>/dev/null || true
@@ -98,15 +104,28 @@ resume_one() {
 trap 'while [ -s "$FROZEN" ]; do resume_one; done; exit 0' TERM INT
 while [ -s "$FROZEN" ]; do resume_one; done
 
-last_warn=0 last_freeze=0 calm_since=0
+last_warn=0 last_freeze=0 calm_since=0 last_change=$(date +%s) stuck_pid=""
 while :; do
   now=$(date +%s); a=$(avail_mb); p=$(psi_some); s=$(swap_used_pct)
+
+  # Deadlock: only frozen builds hold the memory, so it never recovers. Let the oldest finish
+  # (it is not frozen again until it exits), then the next one.
+  if [ -n "$stuck_pid" ] && [ ! -d "/proc/$stuck_pid" ]; then stuck_pid=""; fi
+  if [ -s "$FROZEN" ] && [ -z "$stuck_pid" ] && [ "$a" -lt "$CALM_AVAIL_MB" ] &&
+     [ $((now - last_change)) -ge "$STUCK_SECS" ] && [ -z "$(pick_target)" ]; then
+    resumed_pid=""
+    resume_one && stuck_pid=$resumed_pid
+    last_change=$now
+    if [ -n "$stuck_pid" ]; then
+      notify normal "frozen builds hold the memory" "resumed pid $stuck_pid alone to let it finish."
+    fi
+  fi
 
   if [ "$a" -lt "$CRIT_AVAIL_MB" ] || [ "$p" -ge "$CRIT_PSI" ]; then
     calm_since=0
     if [ $((now - last_freeze)) -ge "$FREEZE_COOLDOWN" ]; then
       t=$(pick_target)
-      if [ -n "$t" ]; then freeze "$t"
+      if [ -n "$t" ]; then freeze "$t" && last_change=$now
       elif [ $((now - last_warn)) -ge 60 ]; then
         notify critical "memory critical" "avail ${a} MB, psi ${p}%, swap ${s}%. Nothing to freeze; earlyoom will kill."
         last_warn=$now
@@ -121,7 +140,7 @@ while :; do
     fi
   elif [ "$a" -ge "$CALM_AVAIL_MB" ] && [ "$p" -le "$CALM_PSI" ] && [ -s "$FROZEN" ]; then
     [ "$calm_since" -eq 0 ] && calm_since=$now
-    if [ $((now - calm_since)) -ge "$CALM_HOLD" ]; then resume_one; calm_since=$now; fi
+    if [ $((now - calm_since)) -ge "$CALM_HOLD" ]; then resume_one; calm_since=$now; last_change=$now; fi
   else
     calm_since=0
   fi

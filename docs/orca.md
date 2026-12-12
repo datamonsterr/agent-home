@@ -47,6 +47,21 @@ Orca supports per-project worktree setup/teardown hooks configured via `orca.yam
   - Keeps hook commands auditable in git history instead of hidden inside SQLite state.
 - **How to configure**: In Orca → **Repository Settings → Hooks**, set **Command Source Policy** to **`orca.yaml` only (`shared-only`)** for each project that ships an `orca.yaml`.
 
+### Build output hooks
+
+Every project with build output should clean it when Orca archives a worktree, so finished work
+does not keep gigabytes of `target/` or `node_modules/`. Add to its `orca.yaml`:
+
+```yaml
+scripts:
+  archive: |
+    command -v disk-clean >/dev/null 2>&1 && disk-clean worktree "$ORCA_WORKTREE_PATH" || true
+```
+
+`disk-clean worktree` removes only build output (cargo targets, `node_modules`) and skips anything a
+process, cargo lock or active SO run uses. Idle output in live worktrees is handled by the hourly
+`disk-clean.timer` and the Claude `SessionEnd` hook. See the `disk-cleanup` skill.
+
 ## 4. What Is Intentionally Excluded
 
 - `~/.config/orca/profiles/*/profile-state.db` (machine-local SQLite state, OAuth sessions, window layout)

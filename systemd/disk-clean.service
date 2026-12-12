@@ -1,0 +1,9 @@
+[Unit]
+Description=Remove idle agent build output, stale scratchpads and merged SO run worktrees
+
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+WorkingDirectory=%h
+ExecStart=%h/.local/bin/disk-clean clean
