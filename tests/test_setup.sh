@@ -512,25 +512,6 @@ PY
   if grep -Eq 'fixture-(provider|other)-key' "$fixture/setup.log"; then fail 'MCP setup logged a fixture credential'; fi
 }
 
-oxionai_destination() {
-  local config="$fixture/home/.config/opencode" key
-  key="$config/oxionai.key"
-  mkdir -p "$config"
-  jq '.providers.OxionAI.settings.baseURL = "https://example.invalid/provider"' "$ROOT/config/opencode/opencode.json" >"$config/opencode.json"
-  oxion_setup() {
-    env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
-      OXIONAI_API_KEY="$1" "$ROOT/setup.sh" --only mcp >"$fixture/setup.log" 2>&1
-  }
-  oxion_setup fixture-oxion || fail 'OpenCode provider setup failed'
-  [ ! -e "$key" ] || fail 'setup wrote a provider key for a custom OpenCode destination'
-  cp "$ROOT/config/opencode/opencode.json" "$config/opencode.json"
-  oxion_setup fixture-oxion || fail 'approved OpenCode provider setup failed'
-  [ "$(cat "$key")" = fixture-oxion ] && [ "$(stat -c %a "$key")" = 600 ] \
-    || fail 'approved OpenCode provider did not get a private key file'
-  oxion_setup fixture-other-oxion || fail 'OpenCode provider rerun failed'
-  [ "$(cat "$key")" = fixture-oxion ] || fail 'default setup changed an existing OpenCode key file'
-}
-
 config_directory_links() {
   local config="$fixture/xdg" opencode="$fixture/linked-opencode" hooks="$fixture/linked-hooks"
   mkdir -p "$config" "$opencode" "$hooks" "$fixture/home/.claude"
@@ -846,7 +827,7 @@ if [ "$#" -eq 0 ]; then
     installer_environment config_directory_links config_root_aliases backup_preview backup_preview_no_envsubst only_csv skip_csv \
     claude_instructions claude_keybindings active_opencode_config nested_config_root \
     so_checkout_environment tokimi_environment systemd_environment so_without_codex claude_mcp_environment tokimi_checkout_diagnostics \
-    claude_admission mcp_destinations oxionai_destination template_render_environment
+    claude_admission mcp_destinations template_render_environment
 fi
 for test_case in "$@"; do
   reset_fixture
@@ -857,7 +838,7 @@ for test_case in "$@"; do
     installer_environment|config_directory_links|config_root_aliases|active_opencode_config|nested_config_root) "$test_case" ;;
     claude_instructions|claude_keybindings) active_claude_config ;;
     so_checkout_environment|tokimi_environment|systemd_environment|so_without_codex) subprocess_environment ;;
-    claude_mcp_environment|tokimi_checkout_diagnostics|claude_admission|mcp_destinations|oxionai_destination|template_render_environment) "$test_case" ;;
+    claude_mcp_environment|tokimi_checkout_diagnostics|claude_admission|mcp_destinations|template_render_environment) "$test_case" ;;
     backup_preview|backup_preview_no_envsubst) backup_preview ;;
     only_csv|skip_csv) component_lists ;;
     *) fail "unknown fixture: $test_case" ;;

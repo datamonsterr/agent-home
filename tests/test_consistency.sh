@@ -22,7 +22,7 @@ while IFS= read -r f; do
   if ! HOME=/tmp/test-home AH_BIN_DIR=/tmp/test-home/.local/bin AH_SRC_DIR=/tmp/test-home/dev \
      XDG_CONFIG_HOME=/tmp/test-home/.config XDG_DATA_HOME=/tmp/test-home/.local/share \
      OPENROUTER_API_KEY=dummy CONTEXT7_API_KEY=dummy ZAI_API_KEY=dummy TYPESAFE_API_KEY=dummy \
-     OXIONAI_API_KEY=dummy HF_TOKEN=dummy CLOUDFLARE_ACCOUNT_ID=dummy CLOUDFLARE_API_TOKEN=dummy \
+     HF_TOKEN=dummy CLOUDFLARE_ACCOUNT_ID=dummy CLOUDFLARE_API_TOKEN=dummy \
      envsubst <"$f" | jq empty 2>/dev/null; then
     err "template does not render to valid JSON: $f"
   fi

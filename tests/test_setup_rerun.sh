@@ -10,7 +10,7 @@ export AH_SRC_DIR=$HOME/dev AH_BIN_DIR=$HOME/.local/bin
 export MUTATIONS=$sandbox/mutations MANIFEST=$root/manifest/tools.json
 export TMPDIR=$sandbox/tmp
 unset CODEX_HOME OTHERSKILL_CONFIG OTHERSKILL_BANK_PATH TOKIMI_REPO TOKIMI_REF ORCA_AUTOMATIONS_FILE
-unset CONTEXT7_API_KEY OPENROUTER_API_KEY TYPESAFE_API_KEY OXIONAI_API_KEY CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN
+unset CONTEXT7_API_KEY OPENROUTER_API_KEY TYPESAFE_API_KEY CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN
 repo=$sandbox/repo
 mkdir -p "$repo" "$sandbox/stubs" "$sandbox/units" "$TMPDIR" "$AH_BIN_DIR"
 cp -R "$root"/{setup.sh,bin,components,config,lib,manifest,skills,systemd} "$repo/"
@@ -149,7 +149,6 @@ bootstrap() {
 bootstrap "$sandbox/keyless.log"
 grep -q 'CONTEXT7_API_KEY unset' "$sandbox/keyless.log"
 test ! -e "$HOME/.claude.json"
-test ! -e "$XDG_CONFIG_HOME/opencode/oxionai.key"
 test ! -e "$HOME/.gemini/config/mcp_config.json"
 test ! -e "$XDG_CONFIG_HOME/otherskill/credentials.json"
 test -f "$HOME/.orca/bots/workspace-cleanup/skills/workspace-hygiene/SKILL.md"
@@ -163,7 +162,6 @@ cat >"$repo/.env" <<KEYS
 CONTEXT7_API_KEY=fixture-context
 OPENROUTER_API_KEY=fixture-router
 TYPESAFE_API_KEY=fixture-typesafe
-OXIONAI_API_KEY=fixture-oxion
 CLOUDFLARE_ACCOUNT_ID=$fixture_account
 CLOUDFLARE_API_TOKEN=fixture-cloud
 KEYS
@@ -181,7 +179,6 @@ jq -e '.mcpServers.context7.headers.CONTEXT7_API_KEY == "fixture-context"' "$HOM
 jq -e '.mcp.servers.context7.headers.CONTEXT7_API_KEY == "fixture-context" and
   .mcp.servers.so.command == ["so","mcp"] and .mcp.so == null' "$XDG_CONFIG_HOME/opencode/opencode.json" >/dev/null
 grep -F 'CONTEXT7_API_KEY = "fixture-context"' "$HOME/.codex/config.toml" >/dev/null
-grep -Fx 'fixture-oxion' "$XDG_CONFIG_HOME/opencode/oxionai.key" >/dev/null
 jq -e '.cloudflare == "fixture-cloud" and .openrouter == "fixture-router" and .typesafe == "fixture-typesafe"' \
   "$XDG_CONFIG_HOME/otherskill/credentials.json" >/dev/null
 test "$(stat -c '%a' "$XDG_CONFIG_HOME/otherskill/credentials.json")" = 600
@@ -197,7 +194,7 @@ cmp "$sandbox/before-final" "$sandbox/after-final"
 cmp "$sandbox/before-mutations" "$MUTATIONS"
 "$repo/setup.sh" --verify >"$sandbox/verify.log" 2>&1
 grep -q '^  ok SO supervisor healthy' "$sandbox/verify.log"
-if grep -Eq 'fixture-(context|router|typesafe|cloud|oxion)' "$sandbox/"*.log; then
+if grep -Eq 'fixture-(context|router|typesafe|cloud)' "$sandbox/"*.log; then
   echo 'setup exposed a credential' >&2
   exit 1
 fi

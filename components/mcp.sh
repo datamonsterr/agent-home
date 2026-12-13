@@ -97,7 +97,7 @@ register_claude_mcp() {
 main() (
   local tmp url=https://mcp.context7.com/mcp agy="$HOME/.gemini/config/mcp_config.json"
   local opencode=${OPENCODE_CONFIG_DIR:-$XDG_CONFIG_HOME/opencode}
-  local config="$opencode/opencode.json" key="$opencode/oxionai.key"
+  local config="$opencode/opencode.json"
   if [ "$DRY_RUN" = 1 ]; then
     log 'would reconcile OpenCode 2 MCP configuration and register configured providers'
     return 0
@@ -132,17 +132,4 @@ main() (
     warn "CONTEXT7_API_KEY unset; skipping Context7 in all four harnesses"
   fi
   register_claude_mcp
-  if [ -n "${OXIONAI_API_KEY:-}" ]; then
-    if mcp_config_writable "$config" && mcp_config_writable "$key" &&
-      { [ ! -e "$key" ] || [ "$FORCE" = 1 ]; } &&
-      install_env jq -es --slurpfile defaults "$AH_ROOT/config/opencode/opencode.json" '
-        def binding: .providers.OxionAI | del(.name, .models);
-        length == 1 and (.[0] | binding) == ($defaults[0] | binding)
-        ' "$config" >/dev/null 2>&1; then
-      printf '%s\n' "$OXIONAI_API_KEY" >"$tmp"
-      place_config_file "$tmp" "$key" 0600
-    fi
-  else
-    warn "OXIONAI_API_KEY unset; skipping OpenCode OxionAI credentials"
-  fi
 )
