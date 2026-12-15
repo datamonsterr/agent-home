@@ -1,31 +1,18 @@
 ---
 name: user-story-ac-writer
-description: |
-  Sinh User Story và Acceptance Criteria chuẩn INVEST + Given-When-Then 
-  cho BA/PO. Skill enforce 6 tiêu chí INVEST (Independent, Negotiable, 
-  Valuable, Estimable, Small, Testable) và format AC theo Gherkin syntax.
-  Hỗ trợ 3 mode: viết mới từ feature description, refine US đang có,
-  bổ sung AC cho US đã viết.
-  
-  Dùng khi user nói: "viết user story", "viết US", "tạo user story", 
-  "viết AC", "viết acceptance criteria", "tạo AC cho story", 
-  "user story chuẩn INVEST", "AC theo Given-When-Then", "AC Gherkin",
-  "refine user story", "review US này", "US này đã chuẩn chưa",
-  "bổ sung AC", "viết tiêu chí nghiệm thu", "story cho feature này",
-  "split user story", "story quá to cần tách", kể cả khi paste 
-  feature description + nói "viết story đi" hoặc upload PRD + 
-  "tạo US list".
-  
-  KHÔNG dùng cho: viết PRD/URD/SRS toàn bộ (dùng prd-writer, srs-writer),
-  viết test case kỹ thuật chi tiết (AC ≠ test case), viết Use Case 
-  formal (dùng po-usecase-refiner), business rules (dùng 
-  business-rule-generator).
+description: "Write or refine user stories and acceptance criteria in English or Vietnamese. Apply INVEST, the 3 Cs and Given-When-Then. Viết User Story, bổ sung tiêu chí nghiệm thu cho BA/PO."
 author: Phúc NT @ BA Zone
 source: https://github.com/ba-zone
 ---
 
 # User Story & Acceptance Criteria Writer
 > by **Phúc NT** — BA Zone & Digital School
+
+## English stories
+
+Use the requested language. For English, capture the card (“As a [role], I want [capability] so that [outcome]”), the conversation about open assumptions, and confirmation through testable acceptance criteria. Check INVEST and split stories that cannot ship independently.
+
+Example — As a buyer, I want to retry a failed payment so I can complete my order. Given an unpaid order, when a retry succeeds, then the order is marked paid exactly once. A failed retry leaves it unpaid and available for another attempt.
 
 ## Mục đích
 Skill này giúp BA/PO viết User Story và Acceptance Criteria đạt chuẩn 

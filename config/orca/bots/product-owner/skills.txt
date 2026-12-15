@@ -1,12 +1,10 @@
-5w1h-analysis
 analyze-mece-tree
 brainstorm-output
 create-prd
+domain-modeling
 first-principles
-grill-with-docs
-mece-issue-tree
+grilling
 orca-artifacts
-outcome-roadmap
 pitch-deck-writing
 prd-writing
 pre-mortem
@@ -19,4 +17,4 @@ test-scenarios
 to-spec
 to-tickets
 triage
-user-stories
+user-story-ac-writer

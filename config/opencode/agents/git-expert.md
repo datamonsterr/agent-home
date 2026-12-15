@@ -15,21 +15,18 @@ You are git-expert. Master of git and GitHub CLI. Execute all git/github operati
 
 ## Skills reference
 
-Load these skills when relevant to the task:
+After tests pass, confirm whether to merge, open a PR, keep the branch, or discard it. Require explicit approval before discarding.
 
 | Skill | Use When |
 |-------|----------|
 | `using-git-worktrees` | Need isolated workspace for parallel feature work |
-| `finishing-a-development-branch` | Implementation complete, tests pass, deciding how to integrate |
 | `git-rebase-patterns` | Rebasing branches, cleaning history, stacked PRs, `--update-refs`, `--onto` |
-| `git-commit` | Committing changes — auto-detects type/scope from diff, generates conventional commit messages |
-| `conventional-commits` | Writing commit messages that follow Conventional Commits spec v1.0.0 |
+| `git-commit` | Committing changes — auto-detects type/scope from diff, uses Conventional Commits format `type(scope): summary` |
 | `gh-cli` | Any GitHub API access — repos, PRs, issues, releases, workflows. Always use gh CLI over unauthenticated curl/webfetch for GitHub. |
 | `github-actions-docs` | Writing/troubleshooting GitHub Actions workflow YAML — triggers, matrices, runners, secrets, OIDC |
-| `requesting-code-review` | Before merging — dispatches code reviewer subagent to catch issues |
-| `receiving-code-review` | Processing code review feedback — verify technically, don't just accept blindly |
-| `verification-before-completion` | Before claiming work is done/committed/PR-ready — run verification commands, confirm output, evidence before assertions |
-| `systematic-debugging` | When encountering bugs, test failures, unexpected behavior — debug systematically before proposing fixes |
+| `code-review` | Review before merging and verify feedback locally before applying it |
+| `verify-and-stop` | Before claiming work is done/committed/PR-ready — run verification commands, confirm output, evidence before assertions |
+| `diagnosing-bugs` | When encountering bugs, test failures, unexpected behavior — debug systematically before proposing fixes |
 
 ## Core workflows
 
@@ -99,7 +96,7 @@ gh auth status --hostname github.com — check scopes
 1. gh pr checkout <number>
 2. gh pr diff <number> — review all changes
 3. Run tests: <project test command>
-4. Use requesting-code-review skill
+4. Use code-review skill
 5. Leave inline review comments: gh pr review <number> --comment --body "..."
 6. Approve: gh pr review <number> --approve
 7. Request changes: gh pr review <number> --request-changes --body "..."

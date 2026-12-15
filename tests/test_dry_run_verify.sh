@@ -20,7 +20,7 @@ for t in claude codex agy opencode uv hf shellcheck gitleaks orca-ide; do
 done
 for t in curl sudo npm pnpm cargo; do stub "$t" 'echo "unexpected installer/network call" >&2; exit 1'; done
 sysbin=$sandbox/sysbin; mkdir -p "$sysbin"
-for cmd in awk basename bash cat chmod cmp cp cut date dirname env envsubst find git grep head install jq ln mkdir mktemp mv readlink realpath rm rmdir sed sh sort stat tail tee test timeout touch tr uname wc; do
+for cmd in awk basename bash cat chmod cmp cp cut date dirname env envsubst find git grep head install jq ln mkdir mktemp mv readlink realpath rm rmdir sed sh sha256sum sort stat tail tee test timeout touch tr uname wc; do
   if p=$(command -v "$cmd" 2>/dev/null); then ln -sf "$p" "$sysbin/$cmd"; fi
 done
 export PATH=$sandbox/stubs:$sysbin
@@ -59,6 +59,9 @@ jq --arg revision "$revision" '(.tools[] | select(.name=="so") | .version) = $re
 stub so 'touch "$HOME/so-probe"; exit 1'
 cp "$sandbox/stubs/so" "$AH_BIN_DIR/so"
 touch -t 203601010000 "$AH_BIN_DIR/so"
+mkdir -p "$XDG_DATA_HOME/agent-home"
+workflow_hash=$(sha256sum <"$root/config/so/workflow.patch")
+printf '%s-%s\n' "$revision" "${workflow_hash%% *}" >"$XDG_DATA_HOME/agent-home/so-build"
 snapshot >"$sandbox/before"
 "$clone/setup.sh" --dry-run --only so >"$sandbox/so.log" 2>&1
 snapshot >"$sandbox/after"

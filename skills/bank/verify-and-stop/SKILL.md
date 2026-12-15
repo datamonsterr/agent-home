@@ -1,13 +1,14 @@
 ---
 name: verify-and-stop
-description: Prove existing work meets acceptance conditions without expanding scope. Use for validation-only tasks, completion checks, focused gate runs, and last-mile proof.
+description: "Verify completion, fixes, release readiness and acceptance criteria with current evidence. Run focused checks and report blockers without expanding scope."
 ---
 
 # Verify and stop
 
 Translate acceptance conditions into smallest sufficient proof set.
 
-- Reuse still-current results with matching repository state.
+- Inspect the real artifact or observable behavior. Check that the observation distinguishes failure from success.
+- Match evidence to the current revision, inputs and environment. Rerun stale checks. Read the output and exit status before claiming success. Capture the command or a small reproducible check.
 - Run focused checks before wider gates.
 - Distinguish pass, fail, unavailable, and blocked exactly.
 - Do not edit product code unless verification request includes fixes.

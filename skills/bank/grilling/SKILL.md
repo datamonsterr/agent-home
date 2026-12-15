@@ -1,7 +1,9 @@
 ---
 name: grilling
-description: Grill the user relentlessly about a plan, decision, or idea. Use when the user wants to stress-test their thinking, or uses any 'grill' trigger phrases.
+description: "Stress-test a plan or design through a structured interview. Use for requests to grill a proposal, with optional glossary and ADR updates."
 ---
+
+For a documented design interview, use `domain-modeling` after each round. Record settled vocabulary in CONTEXT.md and significant decisions with alternatives and consequences in ADRs. Keep unresolved questions separate from decisions. Skip document edits for a conversation-only interview.
 
 Interview the user relentlessly until you reach a shared understanding. Map this as a **design tree**: every decision branches into the decisions that hang off it.
 

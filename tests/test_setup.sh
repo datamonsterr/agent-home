@@ -312,6 +312,7 @@ installer_environment() {
 case "$3" in
   config) printf 'https://github.com/datamonsterr/so.git\n' ;;
   status|fetch|checkout) ;;
+  apply) printf '%s\n' "$*" >>"$HOME/workflow.log" ;;
   *) exit 1 ;;
 esac
 EOF
@@ -364,6 +365,8 @@ EOF
     ANTHROPIC_API_KEY=fixture-ambient-value OPENAI_API_KEY=fixture-ambient-value \
     ARBITRARY_MARKER_SECRET=fixture-ambient-value "$ROOT/setup.sh" --only agents,so \
     >"$fixture/setup.log" 2>&1 || fail 'npm or SO build fixture did not complete'
+  grep -q 'apply --unidiff-zero .*/workflow.patch' "$fixture/home/workflow.log" || fail 'SO workflow was not applied'
+  grep -q 'apply --reverse --unidiff-zero .*/workflow.patch' "$fixture/home/workflow.log" || fail 'SO workflow was not restored'
   for tool in npm pnpm-install pnpm-build cargo so-copy config-copy; do
     grep -Fxq "$tool" "$fixture/home/tools.log" || fail "missing installer/build call: $tool"
   done
@@ -626,6 +629,9 @@ subprocess_environment() {
   jq -r '.tools[] | select(.name == "so") | .version' "$ROOT/manifest/tools.json" >"$fixture/home/so-revision"
   if [ "$component" = so ]; then
     mkdir -p "$fixture/home/dev/so/integrations/orca/skills/so-orca"
+    mkdir -p "$fixture/home/.local/share/agent-home"
+    workflow_hash=$(sha256sum <"$ROOT/config/so/workflow.patch")
+    printf '%s-%s\n' "$(cat "$fixture/home/so-revision")" "${workflow_hash%% *}" >"$fixture/home/.local/share/agent-home/so-build"
     printf 'fixture\n' > "$fixture/home/dev/so/integrations/orca/skills/so-orca/SKILL.md"
   fi
   cat >"$fixture/bin/process-fixture" <<'EOF'

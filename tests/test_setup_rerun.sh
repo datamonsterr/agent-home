@@ -128,6 +128,9 @@ printf 'fixture\n' >"$AH_SRC_DIR/so/integrations/orca/skills/so-orca/SKILL.md"
 printf 'fixture\n' >"$AH_SRC_DIR/tokimi/.agents/rules/tokimi.md"
 printf '// fixture\n' >"$AH_SRC_DIR/tokimi/hooks/tokimi-run.js"
 cp "$sandbox/stubs/dispatch" "$AH_BIN_DIR/so"
+mkdir -p "$XDG_DATA_HOME/agent-home"
+workflow_hash=$(sha256sum <"$repo/config/so/workflow.patch")
+printf '%s-%s\n' "$(jq -er '.tools[]|select(.name=="so")|.version' "$MANIFEST")" "${workflow_hash%% *}" >"$XDG_DATA_HOME/agent-home/so-build"
 touch -d '1 minute ago' "$AH_SRC_DIR/so/.git/HEAD"
 
 "$repo/setup.sh" --only tokimi,orca-bots >"$sandbox/optional.log" 2>&1
@@ -205,7 +208,7 @@ up_home=$sandbox/upgrade-home
 up_stubs=$sandbox/upgrade-stubs
 up_sysbin=$sandbox/upgrade-sysbin
 mkdir -p "$up_home/.local/bin" "$up_home/.local/opt" "$up_stubs" "$up_sysbin"
-for cmd in awk basename bash cat chmod cmp cp cut date dirname env envsubst find grep head install jq ln mkdir mktemp mv readlink rm rmdir sed sh sort stat tail tee test touch tr uname wc; do
+for cmd in awk basename bash cat chmod cmp cp cut date dirname env envsubst find grep head install jq ln mkdir mktemp mv readlink rm rmdir sed sh sha256sum sort stat tail tee test touch tr uname wc; do
   if p=$(command -v "$cmd" 2>/dev/null); then ln -sf "$p" "$up_sysbin/$cmd"; fi
 done
 claude_pin=$(jq -er '.tools[]|select(.name=="claude")|.version' "$MANIFEST")
@@ -285,7 +288,7 @@ set -euo pipefail
 test "\$1" = -C
 case "\$3" in
   config) printf '%s\\n' 'https://github.com/datamonsterr/so.git' ;;
-  status) ;;
+  status|apply) ;;
   rev-parse) echo '$so_rev' ;;
   *) exit 1 ;;
 esac

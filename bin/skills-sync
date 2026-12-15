@@ -63,8 +63,10 @@ if [ "$DRY_RUN" = 1 ]; then log "bank: $(redact "$bank")"; fi
 while IFS= read -r row; do
   name=$(jq -r .name <<<"$row")
   src=$AH_ROOT/$(jq -r .path <<<"$row")
-  [ "$src" = "$AH_ROOT/skills/bank/$name" ] && [ -f "$src/SKILL.md" ] ||
+  if [ "$src" != "$AH_ROOT/skills/bank/$name" ] || [ ! -f "$src/SKILL.md" ]; then
     die "invalid vendor path for $name"
+  fi
+  if jq -e '.categories == []' <<<"$row" >/dev/null; then continue; fi
   hash=$(tree_hash "$src")
   categories=$(jq -er '.categories[]' <<<"$row") || die "no bank categories for $name"
   add_args=()

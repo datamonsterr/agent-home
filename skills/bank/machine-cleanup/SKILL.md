@@ -1,6 +1,6 @@
 ---
 name: machine-cleanup
-description: Free disk space and clean up a Linux coding-agent workstation. Covers stale Claude session scratchpads, cargo build output, node_modules, merged git worktrees under ~/dev/*/.claude/worktrees, Docker images/cache/volumes, uv/pnpm caches, and resetting local Docker Postgres dev databases. Use this whenever the user says the disk is full or at some percentage, asks to free space, clean the system, remove redundant/leftover/old stuff, prune worktrees, clean docker, cargo clean, or "clean my db", even if they don't name a specific location.
+description: "Recover disk space on Linux or WSL, audit build outputs and idle worktrees, and diagnose a full Windows host drive. Check authorization before cleanup."
 ---
 
 # Machine cleanup (multi-agent workstation)
@@ -16,6 +16,12 @@ This workstation runs many parallel agent sessions (Claude Code, Codex, SO worke
 - Some `node_modules` in worktrees contain **root-owned** build files (from Docker builds). Plain `rm` fails with "Permission denied". Remove them through a throwaway container, then delete the image:
   `docker run --rm -v "<worktree>:/w" alpine:3.20 rm -rf /w/node_modules && docker rmi alpine:3.20`
 - Keep running application Docker stacks and named data volumes (`*_postgres_data`, `*_storage_data`, `*_pgdata`, etc.). Regenerable build-cache volumes (e.g. Gradle/SDK caches) can be removed when unused and the user wants space.
+
+## Low disk space and WSL
+
+Check `df -h /` and, on WSL, `df -h /mnt/c`. Start with `disk-clean report` and `disk-clean clean --dry-run` when available. Review candidates and authorization before cleaning. Protect active, dirty, unmerged and pending-review work, repository metadata, credentials and agent state. For critical space pressure, review the shorter idle windows in low-space mode before using them. Recheck free space after cleanup.
+
+WSL guest space and host space differ. Deleting guest files may leave the host VHDX unchanged. Do not compact a mounted disk. See [disk recovery and automation](disk-recovery.md) for host checks and maintenance options.
 
 ## Workflow
 

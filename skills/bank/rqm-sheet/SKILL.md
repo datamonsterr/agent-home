@@ -23,8 +23,8 @@ Status flow: Mới → Đang làm rõ → Đã chốt (needs Given/When/Then and
 
 ## Workflow
 
-1. Gather: interviews, docs, issues. One row per job; write "Khi…, tôi muốn…, để…" or "Là…, tôi cần…, để…" (`user-stories` skill for INVEST checks).
-2. Every gap becomes a QnA row with an owner and due date (`grill-with-docs` to find gaps).
+1. Gather: interviews, docs, issues. One row per job; write "Khi…, tôi muốn…, để…" or "Là…, tôi cần…, để…" (`user-story-ac-writer` skill for INVEST checks).
+2. Every gap becomes a QnA row with an owner and due date (`grilling` with `domain-modeling` to find gaps).
 3. Prioritise P0/P1/P2 with a named framework (`prioritization-frameworks`), milestones M0/M1/M2.
 4. Settle: acceptance criteria written, open-question count 0.
 5. Sync: PRD story table and open-question table copy from here with the same codes; GitHub issues link back in the Issue column. Never create or edit issues without the owner's go-ahead.

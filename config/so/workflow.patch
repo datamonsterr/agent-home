@@ -1,0 +1,13 @@
+diff --git a/crates/so-agents/src/skill.rs b/crates/so-agents/src/skill.rs
+--- a/crates/so-agents/src/skill.rs
++++ b/crates/so-agents/src/skill.rs
+@@ -330,0 +331,9 @@
++## Expert workflow
++
++- For roadmap work, define the customer outcome, metric, baseline and target. When design is open, compare tradeoffs and recommend the simplest viable approach.
++- Check plan assumptions. Order tasks by dependency. Give each run file ownership, acceptance criteria, a test command and expected result.
++- Parallelize only independent runs with disjoint writes and no shared mutable state. Pause dependent work on blockers or failed checks. Report evidence via `ask_parent` when a decision is needed.
++- At each gate, review the base-to-head diff against scope first, then correctness, tests and maintainability. Verify findings, fix and re-review.
++- Follow repo commit conventions. For Conventional Commits use `type(scope): summary` and mark breaking changes with `!`.
++- Confirm target branch and clean worktrees before merging. Rerun checks on integrated code. Report commands, exit status and gaps. Verify merge before cleanup. Require explicit approval to discard work.
++
