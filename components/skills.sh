@@ -8,7 +8,7 @@ _skills_cleanup() { if [ -n "${_SKILLS_CACHE_DIR:-}" ]; then rm -rf "$_SKILLS_CA
 
 link_core_skills() {
   local name src file
-  for name in orca-cli orchestration use-so-mcp so-cli so-config so-orca use-otherskill tokenimum orca-artifacts; do
+  for name in orca-cli orchestration use-so-mcp so-cli so-config so-orca use-otherskill orca-artifacts; do
     src=$HOME/.agents/skills/$name
     [ -f "$src/SKILL.md" ] || continue
     if [ ! -f "$HOME/.claude/skills/$name/SKILL.md" ]; then

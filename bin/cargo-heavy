@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# cargo-heavy: `cargo` shim that runs compiling subcommands under `heavy`, so every
+# harness (Claude, Codex, agy/SO, scripts, terminals) shares the machine-wide slots.
+#
+# Installed as ~/.local/bin/cargo and ~/.cargo/bin/cargo (symlinks to this file).
+# The real cargo is the rustup proxy, invoked with argv[0]=cargo.
+# Restore plain rustup: ln -sfn rustup ~/.cargo/bin/cargo && ln -sfn ~/.cargo/bin/cargo ~/.local/bin/cargo
+#
+# Passes straight through when:
+#   - already inside heavy (HEAVY_ACTIVE), or CARGO_HEAVY=off
+#   - the parent is rust-analyzer (editor flycheck must not queue)
+#   - the subcommand does not compile (fmt, metadata, tree, run, xtask, ...)
+# `run` and `xtask` pass through on purpose: they may run for a long time and hold a slot;
+# cargo invocations they start get their own slot through this shim.
+
+REAL=(exec -a cargo "$HOME/.cargo/bin/rustup")
+
+# sccache (rustc-wrapper in ~/.cargo/config.toml) in client-side mode: rustc runs in this
+# process tree, so heavy's memory cap applies; sccache.service only serves the cache.
+# Incremental (workspace) crates stay uncached; dependencies are shared across worktrees.
+export SCCACHE_CLIENT_SIDE=1 SCCACHE_ALLOW_INCREMENTAL=1
+export SCCACHE_DIR=$HOME/.cache/sccache SCCACHE_CACHE_SIZE=20G
+
+if [ -n "${HEAVY_ACTIVE:-}" ] || [ "${CARGO_HEAVY:-}" = off ]; then "${REAL[@]}" "$@"; fi
+case "$(cat /proc/$PPID/comm 2>/dev/null)" in rust-analyzer*) "${REAL[@]}" "$@" ;; esac
+
+# Find the subcommand: skip +toolchain and global options (and their values).
+sub=
+args=("$@")
+i=0
+while [ $i -lt ${#args[@]} ]; do
+  a=${args[$i]}
+  case "$a" in
+    +*) ;;
+    --config|-Z|-C|--color|--manifest-path|--explain) i=$((i + 1)) ;;
+    -*) ;;
+    *) sub=$a; break ;;
+  esac
+  i=$((i + 1))
+done
+
+for a in "$@"; do case "$a" in -h|--help|-V|--version|--list) "${REAL[@]}" "$@" ;; esac; done
+
+case "$sub" in
+  build|b|test|t|check|c|clippy|nextest|bench|doc|d|install|fix|rustc|rustdoc|llvm-cov|miri|mutants|udeps|hack)
+    exec "$HOME/.local/bin/heavy" "$HOME/.local/bin/cargo-heavy" "$@" ;;
+esac
+"${REAL[@]}" "$@"

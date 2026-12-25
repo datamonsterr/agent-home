@@ -8,6 +8,9 @@ cmd=$(jq -r '.tool_input.command // empty' <<<"$input" 2>/dev/null)
 
 heavy='(^|[;&|[:space:]])(cargo|rustc|npm|pnpm|yarn|bun|npx|pytest|playwright|tsc|vite|next|turbo|go (build|test)|make|docker (compose|build)|docker-compose)([[:space:]]|$)'
 grep -Eq "$heavy" <<<"$cmd" || exit 0
+# Commands wrapped in `heavy` already queue for a slot under a memory cap; blocking them here
+# only makes agents retry. (Bare cargo also goes through heavy via the cargo shim.)
+grep -Eq '(^|[;&|(\[:space:]])heavy[[:space:]]' <<<"$cmd" && exit 0
 
 min_mb=${MEM_ADMISSION_MIN_MB:-4000}
 max_psi=${MEM_ADMISSION_MAX_PSI:-10}

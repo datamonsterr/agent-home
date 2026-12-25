@@ -17,83 +17,49 @@ reset_fixture() {
   mkdir "$fixture/home" "$fixture/bin" "$fixture/tmp"
 }
 
-tokenimum() {
-  cat >"$fixture/bin/tkm" <<'EOF'
-#!/bin/bash
-if [ "$1" = --version ]; then printf 'tkm 0.1.8\n'; exit; fi
-printf '%s\n' "$*" >>"$HOME/tkm.log"
-mkdir -p "$XDG_CONFIG_HOME/systemd/user"
-printf 'ExecStart=%s\n' "$TKM_TKMD_BIN" > "$XDG_CONFIG_HOME/systemd/user/tkmd.service"
-EOF
-  printf '#!/bin/bash\nexit 1\n' >"$fixture/bin/systemctl"
-  printf '#!/bin/bash\nexit 99\n' >"$fixture/bin/curl"
-  chmod +x "$fixture/bin/"*
-
-  setup --only tokenimum || { tail -n 2 "$fixture/setup.log" >&2; fail 'setup did not use the preinstalled tkm'; }
-  grep -Fxq 'init --yes --only agy,codex,claude,opencode --superorchestrator' "$fixture/home/tkm.log" || fail 'preinstalled tkm did not initialize'
-  grep -Fxq "ExecStart=$fixture/bin/tkmd" "$fixture/home/.config/systemd/user/tkmd.service" \
-    || fail 'tokenimum service was not configured alongside the preinstalled CLI'
-}
-
-tokenimum_install() {
-  cat >"$fixture/bin/curl" <<'EOF'
-#!/bin/bash
-cat <<'INSTALLER'
-set -eu
-[ "$1 $2 $3" = '--version v0.1.8 --bin-dir' ]
-mkdir -p "$4"
-cat >"$4/tkm" <<'TKM'
-#!/bin/bash
-printf '%s\n' "$*" >>"$HOME/installed-tkm.log"
-mkdir -p "$XDG_CONFIG_HOME/systemd/user"
-printf 'ExecStart=%s\n' "$TKM_TKMD_BIN" >"$XDG_CONFIG_HOME/systemd/user/tkmd.service"
-TKM
-chmod +x "$4/tkm"
-INSTALLER
-EOF
-  printf '#!/bin/bash\nprintf "tkm 0.1.7\\n"\n' >"$fixture/bin/tkm"
-  printf '#!/bin/bash\nexit 1\n' >"$fixture/bin/systemctl"
-  chmod +x "$fixture/bin/"*
-
-  env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
-    AH_BIN_DIR="$fixture/custom bin" "$ROOT/setup.sh" --only tokenimum >"$fixture/setup.log" 2>&1 \
-    || fail 'setup did not install tokenimum in the selected bin directory'
-  grep -Fxq 'init --yes --only agy,codex,claude,opencode --superorchestrator' "$fixture/home/installed-tkm.log" || fail 'newly installed tkm did not initialize'
-  grep -Fxq "ExecStart=\"$fixture/custom bin/tkmd\"" "$fixture/home/.config/systemd/user/tkmd.service" \
-    || fail 'tokenimum service was not configured alongside the newly installed CLI'
-}
-
-tokenimum_symlink() {
-  local config="$fixture/home/.config/tokenimum/config.toml" target="$fixture/settings.toml"
-  mkdir -p "$(dirname "$config")"
-  printf 'custom = true\n' >"$target"
-  cp "$target" "$fixture/settings-before.toml"
-  ln -s "$target" "$config"
-
-  tokenimum
-  [ "$(readlink "$config")" = "$target" ] || fail 'setup replaced the Tokenimum config symlink'
-  cmp -s "$target" "$fixture/settings-before.toml" || fail 'setup changed the Tokenimum config target'
-  grep -Fq 'keeping config symlink' "$fixture/setup.log" || fail 'setup did not explain the preserved Tokenimum link'
+heavy_gate_hooks() {
+  mkdir -p "$fixture/home/.codex" "$fixture/home/.claude"
+  printf '%s\n' '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"orca-hook"}]}]}}' \
+    >"$fixture/home/.codex/hooks.json"
+  printf '%s\n' '{"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"otherskill-hook"}]}]}}' \
+    >"$fixture/home/.claude/settings.json"
+  setup --only configs || { tail -n 3 "$fixture/setup.log" >&2; fail 'setup --only configs failed'; }
+  { [ -x "$fixture/home/.local/bin/heavy" ] && [ -x "$fixture/home/.local/bin/heavy-gate" ]; } \
+    || fail 'setup did not install heavy and heavy-gate'
+  local gate="$fixture/home/.local/bin/heavy-gate" file
+  for file in "$fixture/home/.codex/hooks.json" "$fixture/home/.claude/settings.json"; do
+    jq -e --arg gate "$gate" '[.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[].command] | index($gate) != null' "$file" >/dev/null \
+      || fail "heavy-gate was not registered in $file"
+  done
+  jq -e '[.hooks.PreToolUse[].hooks[].command] | index("orca-hook") != null' "$fixture/home/.codex/hooks.json" >/dev/null \
+    || fail 'setup dropped another tool'"'"'s Codex hook'
+  jq -e '[.hooks.PreToolUse[].hooks[].command] | index("otherskill-hook") != null' "$fixture/home/.claude/settings.json" >/dev/null \
+    || fail 'setup dropped another tool'"'"'s Claude hook'
+  setup --only configs || fail 'setup --only configs failed on rerun'
+  [ "$(jq '[.hooks.PreToolUse[].hooks[].command | select(endswith("heavy-gate"))] | length' "$fixture/home/.codex/hooks.json")" = 1 ] \
+    || fail 'rerun duplicated the Codex heavy-gate hook'
+  [ "$(jq '[.hooks.PreToolUse[].hooks[].command | select(endswith("heavy-gate"))] | length' "$fixture/home/.claude/settings.json")" = 1 ] \
+    || fail 'rerun duplicated the Claude heavy-gate hook'
 }
 
 skip() {
-  if setup --only configs --skip tokenimum,configz; then
+  if setup --only configs --skip so,configz; then
     fail 'setup accepted an unknown component mixed into --skip'
   fi
   if ! grep -Fq 'configz' "$fixture/setup.log" || ! grep -Fq -- '--list' "$fixture/setup.log"; then
     fail 'the skip error should name the typo and point to --list'
   fi
   [ -z "$(ls -A "$fixture/home")" ] || fail 'setup wrote files before rejecting --skip'
-  if setup --dry-run --only configs --skip configz --skip=tokenimum; then
+  if setup --dry-run --only configs --skip configz --skip=so; then
     fail 'a later --skip hid an invalid exclusion'
   fi
-  if setup --dry-run --only configs '--skip=tokenimum tokimi'; then
+  if setup --dry-run --only configs '--skip=so tokimi'; then
     fail 'setup treated space-separated names as one valid exclusion'
   fi
 
-  setup --only configs,tokenimum --skip tokenimum || fail 'valid --skip failed'
+  setup --only configs,so --skip so || fail 'valid --skip failed'
   [ -f "$fixture/home/.claude/settings.json" ] || fail 'valid --skip excluded a different component'
-  [ ! -e "$fixture/home/.config/tokenimum" ] || fail 'setup ran a skipped component'
+  [ ! -e "$fixture/home/.config/so" ] || fail 'setup ran a skipped component'
 }
 
 symlink() {
@@ -117,11 +83,11 @@ symlink() {
     || fail 'setup replaced the Claude instructions symlink'
   [ "$(readlink "$claude_dir/keybindings.json")" = "$fixture/missing.json" ] \
     || fail 'setup replaced the dangling Claude keybindings symlink'
-  [ "$(readlink "$codex_dir/config.toml")" = "$fixture/missing.toml" ] \
-    && [ -f "$codex_dir/config.toml.agent-home" ] && [ ! -e "$fixture/missing.toml" ] \
+  { [ "$(readlink "$codex_dir/config.toml")" = "$fixture/missing.toml" ] \
+    && [ -f "$codex_dir/config.toml.agent-home" ] && [ ! -e "$fixture/missing.toml" ]; } \
     || fail 'setup did not preserve the dangling Codex symlink and write a sidecar'
-  [ "$(cat "$fixture/settings.json")" = '{"custom":true}' ] \
-    && [ "$(cat "$fixture/instructions.md")" = dotfiles ] && [ ! -e "$fixture/missing.json" ] \
+  { [ "$(cat "$fixture/settings.json")" = '{"custom":true}' ] \
+    && [ "$(cat "$fixture/instructions.md")" = dotfiles ] && [ ! -e "$fixture/missing.json" ]; } \
     || fail 'setup changed a symlink target'
   grep -Fq 'symlink' "$fixture/setup.log" || fail 'setup did not explain why linked configs were preserved'
 }
@@ -224,6 +190,7 @@ tokimi_copilot() {
   mkdir -p "$fixture/home/dev/tokimi/.git"
   cat >"$fixture/bin/git" <<'EOF'
 #!/bin/bash
+if [ "$1" = ls-remote ]; then printf '%040d\tHEAD\n' 1; exit; fi
 if [ "$3" = config ]; then printf 'https://github.com/example/tokimi.git\n'; fi
 EOF
   cat >"$fixture/bin/node" <<'EOF'
@@ -249,7 +216,7 @@ EOF
   chmod +x "$fixture/bin/"*
 
   setup --only tokimi || fail 'fresh Tokimi setup failed'
-  [ -f "$root/hooks/tokimi.json" ] && [ -f "$root/tokimi-hooks/tokimi-compress-output.js" ] \
+  { [ -f "$root/hooks/tokimi.json" ] && [ -f "$root/tokimi-hooks/tokimi-compress-output.js" ]; } \
     || fail 'fresh Tokimi setup did not install the Copilot hook and compressor'
 
   rm -rf -- "$root"
@@ -276,6 +243,7 @@ tokimi_selective_targets() {
   ln -s "$fixture/plugin-target" "$fixture/opencode/plugins/tokimi/tokimi-hooks"
   cat >"$fixture/bin/git" <<'EOF'
 #!/bin/bash
+if [ "$1" = ls-remote ]; then printf '%040d\tHEAD\n' 1; exit; fi
 if [ "$3" = config ]; then printf 'https://github.com/example/tokimi.git\n'; fi
 EOF
   cat >"$fixture/bin/node" <<'EOF'
@@ -303,16 +271,123 @@ EOF
   [ -z "$(ls -A "$fixture/claude-target")$(ls -A "$fixture/plugin-target")" ] || fail 'Tokimi modified a linked harness target'
 }
 
+tool_versions() (
+  export HOME=$fixture/home PATH=$fixture/bin:/usr/bin:/bin TMPDIR=$fixture/tmp AH_ROOT=$fixture
+  export AH_BIN_DIR=$HOME/.local/bin XDG_DATA_HOME=$HOME/.local/share
+  mkdir -p "$fixture/manifest"
+  cp "$ROOT/manifest/tools.json" "$fixture/manifest/"
+  # shellcheck source=lib/common.sh
+  . "$ROOT/lib/common.sh"
+  # shellcheck source=components/extras.sh
+  . "$ROOT/components/extras.sh"
+  # shellcheck source=components/agents.sh
+  . "$ROOT/components/agents.sh"
+  cat >"$fixture/bin/npm" <<'EOF'
+#!/bin/bash
+case "$1" in
+  view) [ "$*" = 'view @anthropic-ai/claude-code version' ] && cat "$HOME/latest" ;;
+  install) echo "${!#}" >>"$HOME/installed" ;;
+  *) exit 1 ;;
+esac
+EOF
+  cat >"$fixture/bin/curl" <<'EOF'
+#!/bin/bash
+case "${!#}" in
+  https://api.github.com/repos/gitleaks/gitleaks/releases/latest)
+    read -r header
+    [ "$header" = 'Authorization: Bearer fixture' ] || exit 1
+    cat "$HOME/release" ;;
+  */manifests/linux_amd64.json|*/manifests/linux_arm64.json) cat "$HOME/release" ;;
+  https://example.invalid/asset)
+    while [ "$1" != -o ]; do shift; done
+    cp "$HOME/archive" "$2" ;;
+  *) exit 1 ;;
+esac
+EOF
+  # shellcheck disable=SC2016
+  printf '#!/bin/bash\ncat "$HOME/current"\n' >"$fixture/bin/claude"
+  printf '#!/bin/bash\nexit 1\n' >"$fixture/bin/gitleaks"
+  cp "$fixture/bin/gitleaks" "$fixture/bin/agy"
+  chmod +x "$fixture/bin/"*
+  echo 2.1.9 >"$HOME/latest"
+  install_tool claude
+  grep -Fxq '@anthropic-ai/claude-code@2.1.9' "$HOME/installed"
+  echo '2.1.10 (Claude Code)' >"$HOME/current"
+  install_tool claude
+  rm "$HOME/latest"
+  install_tool claude 2>"$HOME/log"
+  grep -Fq 'cannot resolve claude' "$HOME/log"
+  rm "$HOME/current"
+  if (install_tool claude) 2>"$HOME/log"; then fail 'installed without resolving'; fi
+  grep -Fq 'error: cannot resolve claude' "$HOME/log"
+  [ "$(wc -l <"$HOME/installed")" = 1 ]
+  echo '2.1.10 (Claude Code)' >"$HOME/current"
+  sed -i '/"name": "claude"/s/"latest"/"2.1.1"/' "$fixture/manifest/tools.json"
+  install_tool claude
+  [ "$(tail -1 "$HOME/installed")" = '@anthropic-ai/claude-code@2.1.1' ]
+
+  export GH_TOKEN=fixture
+  local arch=x64 digest value
+  if [ "$(uname -m)" = aarch64 ]; then arch=arm64; fi
+  echo fixture >"$HOME/gitleaks"
+  tar -czf "$HOME/archive" -C "$HOME" gitleaks
+  digest=$(sha256sum <"$HOME/archive")
+  for value in null "$(printf '"sha256:%064d"' 0)" "\"sha256:${digest%% *}\""; do
+    cat >"$HOME/release" <<EOF
+{"tag_name":"v1.2.3","assets":[{"name":"gitleaks_1.2.3_linux_$arch.tar.gz","digest":$value,"browser_download_url":"https://example.invalid/asset"}]}
+EOF
+    if [ "$value" = "\"sha256:${digest%% *}\"" ]; then
+      install_tool gitleaks
+      cmp "$HOME/gitleaks" "$AH_BIN_DIR/gitleaks"
+    else
+      if (install_tool gitleaks); then fail 'accepted missing or incorrect digest'; fi
+      [ ! -e "$AH_BIN_DIR/gitleaks" ]
+    fi
+  done
+  echo fixture >"$HOME/antigravity"
+  tar -czf "$HOME/archive" -C "$HOME" antigravity
+  digest=$(sha512sum <"$HOME/archive")
+  printf '{"version":"1.2.3","url":"https://example.invalid/asset","sha512":"%s"}\n' "${digest%% *}" >"$HOME/release"
+  install_tool agy
+  cmp "$HOME/antigravity" "$AH_BIN_DIR/agy"
+
+  PATH=$fixture/bin:$PATH
+  cat >"$fixture/bin/npm" <<'EOF'
+#!/bin/bash
+case "$1" in
+  view) echo 0.180.0 ;;
+  install)
+    mkdir -p "$AH_BIN_DIR"
+    printf '#!/bin/bash\necho "codex 0.180.0"\n' >"$AH_BIN_DIR/codex"
+    chmod +x "$AH_BIN_DIR/codex" ;;
+  *) exit 1 ;;
+esac
+EOF
+  printf '#!/bin/bash\necho "codex 0.179.0"\n' >"$fixture/bin/codex"
+  chmod +x "$fixture/bin/"*
+  hash codex
+  install_tool codex 2>"$HOME/log"
+  grep -Fq "warn codex: codex 0.179.0 at $fixture/bin/codex hides the new copy in $AH_BIN_DIR" "$HOME/log" \
+    || fail 'shadow warning omitted the tool, version, or paths'
+  grep -Fq 'update or remove' "$HOME/log" || fail 'shadow warning omitted remediation'
+  [ "$("$AH_BIN_DIR/codex" --version)" = 'codex 0.180.0' ] || fail 'shadowed install failed'
+  rm "$fixture/bin/codex" "$AH_BIN_DIR/codex"
+  install_tool codex 2>"$HOME/log"
+  [ ! -s "$HOME/log" ] || fail 'normal install warned about shadowing'
+  [ "$(codex --version)" = 'codex 0.180.0' ] || fail 'normal install not found on PATH'
+)
+
 installer_environment() {
   local tool
   mkdir -p "$fixture/home/dev/so/.git" "$fixture/home/dev/so/integrations/orca/skills/so-orca"
   printf 'fixture\n' > "$fixture/home/dev/so/integrations/orca/skills/so-orca/SKILL.md"
   cat >"$fixture/bin/git" <<'EOF'
 #!/bin/bash
+if [ "$1" = ls-remote ]; then printf '%040d\tHEAD\n' 1; exit; fi
 case "$3" in
   config) printf 'https://github.com/datamonsterr/so.git\n' ;;
   status|fetch|checkout) ;;
-  apply) printf '%s\n' "$*" >>"$HOME/workflow.log" ;;
+  apply) [ ! -e "$HOME/reject-patch" ] || exit 1; printf '%s\n' "$*" >>"$HOME/workflow.log" ;;
   *) exit 1 ;;
 esac
 EOF
@@ -321,7 +396,7 @@ EOF
 set -eu
 tool=${0##*/}
 case "$tool" in
-  npm) test "$NPM_CONFIG_USERCONFIG" = "$HOME/custom-npmrc" ;;
+  npm) test "$NPM_CONFIG_USERCONFIG" = "$HOME/custom-npmrc"; if [ "$1" = view ]; then echo 1.0.0; fi ;;
   pnpm) tool+=-$3 ;;
   cargo) test "$CARGO_HOME" = "$HOME/custom-cargo" ;;
 esac
@@ -336,6 +411,10 @@ if [ "$tool" = cargo ]; then
   mkdir -p "$HOME/dev/so/target/release"
   printf '#!/bin/bash\nexit 0\n' >"$HOME/dev/so/target/release/so"
 fi
+EOF
+  cat >"$fixture/bin/curl" <<'EOF'
+#!/bin/bash
+echo '{"version":"1.5.25"}'
 EOF
   ln -s npm "$fixture/bin/pnpm"
   ln -s npm "$fixture/bin/cargo"
@@ -365,8 +444,8 @@ EOF
     ANTHROPIC_API_KEY=fixture-ambient-value OPENAI_API_KEY=fixture-ambient-value \
     ARBITRARY_MARKER_SECRET=fixture-ambient-value "$ROOT/setup.sh" --only agents,so \
     >"$fixture/setup.log" 2>&1 || fail 'npm or SO build fixture did not complete'
-  grep -q 'apply --unidiff-zero .*/workflow.patch' "$fixture/home/workflow.log" || fail 'SO workflow was not applied'
-  grep -q 'apply --reverse --unidiff-zero .*/workflow.patch' "$fixture/home/workflow.log" || fail 'SO workflow was not restored'
+  grep -q 'apply .*/workflow.patch' "$fixture/home/workflow.log" || fail 'SO workflow was not applied'
+  grep -q 'apply --reverse .*/workflow.patch' "$fixture/home/workflow.log" || fail 'SO workflow was not restored'
   for tool in npm pnpm-install pnpm-build cargo so-copy config-copy; do
     grep -Fxq "$tool" "$fixture/home/tools.log" || fail "missing installer/build call: $tool"
   done
@@ -375,6 +454,12 @@ EOF
     fail 'installer, build or file-copy command inherited ambient credentials'
   fi
   if grep -Fq 'fixture-ambient-value' "$fixture/setup.log"; then fail 'setup logged a credential value'; fi
+  touch "$fixture/home/reject-patch"
+  printf 'preserve\n' >"$fixture/home/.local/bin/so"
+  if env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
+    XDG_CONFIG_HOME="$fixture/home/custom-config" "$ROOT/setup.sh" --only so >"$fixture/setup.log" 2>&1; then fail 'accepted incompatible SO workflow patch'; fi
+  grep -Fq 'SO workflow patch' "$fixture/setup.log"
+  grep -Fxq preserve "$fixture/home/.local/bin/so"
 }
 
 template_render_environment() {
@@ -417,9 +502,9 @@ claude_admission() {
   printf '%s\n' '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"user-hook"},{"type":"command","command":"orca-hook"}]}]}}' \
     >"$claude/settings.json"
   setup --only configs || fail 'setup could not handle a protected Claude hook path'
-  [ "$(readlink "$claude/hooks")" = "$target" ] && [ -z "$(ls -A "$target")" ] \
+  { [ "$(readlink "$claude/hooks")" = "$target" ] && [ -z "$(ls -A "$target")" ]; } \
     || fail 'setup modified Claude linked hooks'
-  jq -e '[.hooks.PreToolUse[].hooks[].command] | sort == ["orca-hook","user-hook"]' "$claude/settings.json" >/dev/null \
+  jq -e '[.hooks.PreToolUse[].hooks[].command | select(endswith("/heavy-gate") | not)] | sort == ["orca-hook","user-hook"]' "$claude/settings.json" >/dev/null \
     || fail 'setup registered the admission hook despite the protected destination'
 
   unlink "$claude/hooks"
@@ -431,15 +516,15 @@ claude_admission() {
   [ "$(readlink "$hook")" = "$target/admission.sh" ] || fail 'setup replaced the linked Claude hook file'
   cmp -s "$ROOT/config/claude/hooks/mem-admission.sh" "$target/admission.sh" \
     || fail 'setup modified the linked Claude hook file'
-  jq -e '[.hooks.PreToolUse[].hooks[].command] | sort == ["orca-hook","user-hook"]' "$claude/settings.json" >/dev/null \
+  jq -e '[.hooks.PreToolUse[].hooks[].command | select(endswith("/heavy-gate") | not)] | sort == ["orca-hook","user-hook"]' "$claude/settings.json" >/dev/null \
     || fail 'setup registered a linked admission hook'
 
   unlink "$hook"
   setup --only configs || fail 'fresh managed hook setup failed'
-  cmp -s "$ROOT/config/claude/hooks/mem-admission.sh" "$hook" && [ -x "$hook" ] \
+  { cmp -s "$ROOT/config/claude/hooks/mem-admission.sh" "$hook" && [ -x "$hook" ]; } \
     || fail 'fresh managed hook was not installed as an executable'
   setup --only configs || fail 'setup rejected an existing usable admission hook'
-  jq -e --arg hook "$hook" '[.hooks.PreToolUse[].hooks[].command] | sort == ([$hook,"orca-hook","user-hook"] | sort)' \
+  jq -e --arg hook "$hook" '[.hooks.PreToolUse[].hooks[].command | select(endswith("/heavy-gate") | not)] | sort == ([$hook,"orca-hook","user-hook"] | sort)' \
     "$claude/settings.json" >/dev/null || fail 'usable hook or existing user hooks were lost or duplicated'
 }
 
@@ -529,7 +614,7 @@ config_directory_links() {
   [ "$(readlink "$config/opencode")" = "$opencode" ] || fail 'setup replaced the OpenCode config directory link'
   cmp -s "$opencode/opencode.json" "$fixture/opencode.before" || fail 'setup merged through the OpenCode config directory link'
   [ "$(ls -A "$opencode")" = opencode.json ] || fail 'setup wrote generated children through the OpenCode config directory link'
-  [ "$(readlink "$fixture/home/.claude/hooks")" = "$hooks" ] && [ -z "$(ls -A "$hooks")" ] \
+  { [ "$(readlink "$fixture/home/.claude/hooks")" = "$hooks" ] && [ -z "$(ls -A "$hooks")" ]; } \
     || fail 'setup wrote through the Claude hooks directory link'
   grep -Fq 'keeping config directory symlink' "$fixture/setup.log" || fail 'setup did not explain directory protection'
 
@@ -626,7 +711,7 @@ subprocess_environment() {
     systemd_environment) component=services; tool=systemctl ;;
   esac
   mkdir -p "$fixture/home/dev/$component/.git" "$fixture/home/.local/bin" "$fixture/runtime"
-  jq -r '.tools[] | select(.name == "so") | .version' "$ROOT/manifest/tools.json" >"$fixture/home/so-revision"
+  printf '%040d\n' 1 >"$fixture/home/so-revision"
   if [ "$component" = so ]; then
     mkdir -p "$fixture/home/dev/so/integrations/orca/skills/so-orca"
     mkdir -p "$fixture/home/.local/share/agent-home"
@@ -651,12 +736,13 @@ EOF
   cat >"$fixture/bin/git" <<'EOF'
 #!/bin/bash
 set -eu
+if [ "$1" = ls-remote ]; then process-fixture git-ls-remote; cat "$HOME/so-revision"; exit; fi
 process-fixture "git-$3"
 case "$3" in
   config)
     if [ "${2##*/}" = tokimi ]; then printf '%s\n' 'https://github.com/example/tokimi.git'
     else printf '%s\n' 'https://github.com/datamonsterr/so.git'; fi ;;
-  rev-parse) cat "$HOME/so-revision" ;;
+  rev-parse) if [ "${2##*/}" = tokimi ]; then echo old; else cat "$HOME/so-revision"; fi ;;
   status|fetch|checkout) ;;
   *) exit 1 ;;
 esac
@@ -693,7 +779,7 @@ EOF
     fail "$tool inherited unrelated variables"
   fi
   if [ "$component" = tokimi ]; then
-    [ "$(cat "$fixture/home/github-scope.log")" = git-fetch ] || fail 'the private source token was not scoped to the Tokimi fetch'
+    [ "$(cat "$fixture/home/github-scope.log")" = $'git-ls-remote\ngit-fetch' ] || fail 'the private source token was not scoped to the Tokimi fetch'
   else
     [ ! -e "$fixture/home/github-scope.log" ] || fail 'an unrelated subprocess received the private source token'
   fi
@@ -771,6 +857,7 @@ tokimi_checkout_diagnostics() {
   mkdir -p "$fixture/home/dev/tokimi/.git"
   cat >"$fixture/bin/git" <<'EOF'
 #!/bin/bash
+if [ "$1" = ls-remote ]; then printf '%040d\tHEAD\n' 1; exit; fi
 case "$3" in
   config)
     if [ -f "$HOME/expected-origin" ]; then printf '%s\n' 'https://github.com/example/tokimi.git'
@@ -829,8 +916,8 @@ component_lists() {
 }
 
 if [ "$#" -eq 0 ]; then
-  set -- tokenimum tokenimum_install tokenimum_symlink skip symlink colab colab_without_orca colab_probe_environment orca_bots_probe_environment dry_run_probes tokimi_copilot tokimi_selective_targets \
-    installer_environment config_directory_links config_root_aliases backup_preview backup_preview_no_envsubst only_csv skip_csv \
+  set -- heavy_gate_hooks skip symlink colab colab_without_orca colab_probe_environment orca_bots_probe_environment dry_run_probes tokimi_copilot tokimi_selective_targets \
+    tool_versions installer_environment config_directory_links config_root_aliases backup_preview backup_preview_no_envsubst only_csv skip_csv \
     claude_instructions claude_keybindings active_opencode_config nested_config_root \
     so_checkout_environment tokimi_environment systemd_environment so_without_codex claude_mcp_environment tokimi_checkout_diagnostics \
     claude_admission mcp_destinations template_render_environment
@@ -838,10 +925,10 @@ fi
 for test_case in "$@"; do
   reset_fixture
   case "$test_case" in
-    tokenimum|tokenimum_install|tokenimum_symlink|skip|symlink|colab|colab_without_orca|dry_run_probes|tokimi_copilot|tokimi_selective_targets) "$test_case" ;;
+    heavy_gate_hooks|skip|symlink|colab|colab_without_orca|dry_run_probes|tokimi_copilot|tokimi_selective_targets) "$test_case" ;;
     colab_probe_environment) orca_probe_environment orca-colab ;;
     orca_bots_probe_environment) orca_probe_environment orca-bots ;;
-    installer_environment|config_directory_links|config_root_aliases|active_opencode_config|nested_config_root) "$test_case" ;;
+    tool_versions|installer_environment|config_directory_links|config_root_aliases|active_opencode_config|nested_config_root) "$test_case" ;;
     claude_instructions|claude_keybindings) active_claude_config ;;
     so_checkout_environment|tokimi_environment|systemd_environment|so_without_codex) subprocess_environment ;;
     claude_mcp_environment|tokimi_checkout_diagnostics|claude_admission|mcp_destinations|template_render_environment) "$test_case" ;;

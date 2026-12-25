@@ -1,7 +1,9 @@
 diff --git a/crates/so-agents/src/skill.rs b/crates/so-agents/src/skill.rs
+index 7502834..e077744 100644
 --- a/crates/so-agents/src/skill.rs
 +++ b/crates/so-agents/src/skill.rs
-@@ -330,0 +331,9 @@
+@@ -345,2 +345,11 @@ const WORKFLOW: &str = r#"# Delegate via SO
+ 
 +## Expert workflow
 +
 +- For roadmap work, define the customer outcome, metric, baseline and target. When design is open, compare tradeoffs and recommend the simplest viable approach.
@@ -11,3 +13,4 @@ diff --git a/crates/so-agents/src/skill.rs b/crates/so-agents/src/skill.rs
 +- Follow repo commit conventions. For Conventional Commits use `type(scope): summary` and mark breaking changes with `!`.
 +- Confirm target branch and clean worktrees before merging. Rerun checks on integrated code. Report commands, exit status and gaps. Verify merge before cleanup. Require explicit approval to discard work.
 +
+ ## Inspect: CLI first

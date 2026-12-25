@@ -16,27 +16,27 @@ verify() {
   local codex_config=${CODEX_HOME:-$HOME/.codex}
   local agy_config=$HOME/.gemini/config
   local bank_dir=${OTHERSKILL_BANK_PATH:-$XDG_DATA_HOME/otherskill/bank}
-  for tool in claude codex agy opencode orca-ide so tkm tkmd tkm-hook otherskill; do
+  for tool in claude codex agy opencode orca-ide so otherskill heavy heavy-gate; do
     check "$tool executable" have "$tool"
   done
   have jq || { warn "jq unavailable; skipping configuration checks"; return 0; }
 
   check "agy settings" jq -e 'type == "object"' "$HOME/.gemini/antigravity-cli/settings.json"
-  check "agy OtherSkill, tokenimum and tokimi hooks" match_all "$agy_config/hooks.json" otherskill tkm-hook tokimi
+  check "agy OtherSkill and tokimi hooks" match_all "$agy_config/hooks.json" otherskill tokimi
   check "agy SO and authenticated Context7 MCP" jq -e '.mcpServers | (.so != null) and (.context7.headers.CONTEXT7_API_KEY | length > 0)' "$agy_config/mcp_config.json"
-  check "Codex OtherSkill and tokenimum hooks" match_all "$codex_config/hooks.json" otherskill tkm-hook
+  check "Codex OtherSkill and heavy-gate hooks" match_all "$codex_config/hooks.json" otherskill heavy-gate
   check "Codex tokimi rules" match_all "$codex_config/AGENTS.md" tokimi-begin
   check "Codex SO and authenticated Context7 MCP" match_all "$codex_config/config.toml" '^\[mcp_servers\.so\]' '^\[mcp_servers\.context7' 'CONTEXT7_API_KEY'
-  check "Claude OtherSkill, tokenimum and tokimi settings" match_all "$HOME/.claude/settings.json" otherskill tkm-hook tokimi
+  check "Claude OtherSkill, heavy-gate and tokimi settings" match_all "$HOME/.claude/settings.json" otherskill heavy-gate tokimi
   check "Claude SO, authenticated Context7 and OpenRouter MCP" jq -e '.mcpServers |
     (.so != null) and (.context7.headers.CONTEXT7_API_KEY | length > 0) and (.openrouter.headers.Authorization | length > 7)' "$HOME/.claude.json"
-  check "OpenCode 2 OtherSkill and tokenimum adapter" match_all "$os_config/plugins/agent-home/index.js" otherskill tkm-hook
+  check "OpenCode 2 OtherSkill adapter" match_all "$os_config/plugins/agent-home/index.js" otherskill
   check "OpenCode 2 tokimi adapter" match_all "$os_config/plugins/tokimi/setup.cjs" 'execute.after'
   check "OpenCode configuration and SO/authenticated Context7 MCP" jq -e '.mcp.servers |
     (.so != null) and (.context7.headers.CONTEXT7_API_KEY | length > 0)' "$os_config/opencode.json"
 
   home=$HOME/.agents/skills
-  local core='orca-cli orchestration use-so-mcp so-cli so-config so-orca use-otherskill tokenimum orca-artifacts'
+  local core='orca-cli orchestration use-so-mcp so-cli so-config so-orca use-otherskill orca-artifacts'
   local allowed_extra='orca-computer-use' # provided by the Orca plugin
   for native in "$home" "$HOME/.gemini/skills" "$HOME/.claude/skills"; do
     missing=''
@@ -89,14 +89,13 @@ verify() {
       [.result.automations[]?.name] as $names | ($expected - $names | length == 0)' <<<"$automations"
   else warn "Orca runtime unavailable; automation state unknown"; fi
   if have systemctl && install_env systemctl --user show-environment >/dev/null 2>&1; then
-    for mode in so.service tkmd.service mem-guard.service cargo-target-prune.timer disk-clean.timer; do
+    for mode in so.service mem-guard.service cargo-target-prune.timer disk-clean.timer; do
       if install_env systemctl --user is-active --quiet "$mode" && install_env systemctl --user is-enabled --quiet "$mode"; then
         ok "$mode enabled and active"
       else warn "$mode inactive or disabled"; fi
     done
   else warn "systemd user session unavailable"; fi
   check "SO supervisor healthy" install_env bash -c 'timeout 4 so status | grep -q "^supervisor: running"'
-  check "tokenimum daemon healthy" install_env bash -c 'timeout 4 tkm status | grep -q "^Daemon: running"'
   # Check real bank layout without logging its path or its credential files.
   check "OtherSkill bank directory exists" test -d "$bank_dir"
 }

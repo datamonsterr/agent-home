@@ -1,9 +1,14 @@
 # shellcheck shell=bash
-# OtherSkill: checkout at the pinned commit, `otherskill setup` for all harnesses.
+# OtherSkill: checkout at the resolved commit, `otherskill setup` for all harnesses.
 main() {
   local dir=$AH_SRC_DIR/other-skill rev tmp credentials=$XDG_CONFIG_HOME/otherskill/credentials.json
   local config=$XDG_CONFIG_HOME/otherskill/otherskill.config.json
-  rev=$(tool_field otherskill version)
+  if ! rev=$(resolve_version otherskill https://github.com/datamonsterr/other-skill.git); then
+    [ -x "$HOME/.local/share/otherskill/bin/otherskill" ] || have otherskill \
+      || die 'could not resolve OtherSkill version and OtherSkill is not installed'
+    warn 'could not resolve OtherSkill version; keeping installed binary'
+    return 0
+  fi
   git_checkout https://github.com/datamonsterr/other-skill.git "$dir" "$rev"
   place_otherskill_config "$AH_ROOT/config/otherskill/otherskill.config.json.tmpl" "$config" 0600
   if ! integration_current otherskill "$rev" || [ ! -x "$HOME/.local/share/otherskill/bin/otherskill" ]; then

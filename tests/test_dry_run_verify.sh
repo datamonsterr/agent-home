@@ -35,7 +35,7 @@ cmp "$sandbox/before" "$sandbox/after"
 for t in claude codex opencode; do
   grep -Fq "would install $t ($(pin "$t")) if the installed version differs" "$sandbox/dry.log"
 done
-grep -Fq "would install Orca $(pin orca-ide) if the installed version differs" "$sandbox/dry.log"
+grep -Fq "would install orca-ide ($(pin orca-ide)) if the installed version differs" "$sandbox/dry.log"
 if grep -Eq '==> install |curl|AppImage|plugin install|unexpected' "$sandbox/dry.log"; then
   cat "$sandbox/dry.log" >&2; echo 'dry-run assumed a version or invoked a probe' >&2; exit 1
 fi

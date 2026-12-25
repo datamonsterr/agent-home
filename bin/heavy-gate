@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""heavy-gate: PreToolUse(Bash) hook for Claude Code and Codex.
+
+Denies heavy build/test commands that are not wrapped in `heavy`, so parallel agents
+share the machine-wide slots and resource caps (see bin/heavy).
+
+Input (stdin):  {"tool_name": "Bash", "tool_input": {"command": "..."}, ...}
+Deny (stdout):  {"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                 "permissionDecision": "deny", "permissionDecisionReason": "..."}}
+Allow: print nothing, exit 0. Any parse problem allows the command (fail open).
+
+Disable for one shell: HEAVY_GATE=off. Commands already inside `heavy` (HEAVY_ACTIVE) pass.
+"""
+import json
+import os
+import re
+import sys
+
+# ---- The one place that says what is heavy ------------------------------------------------
+# Package managers: the script (or `run <script>`) that makes the command heavy.
+PKG_MANAGERS = {"pnpm", "npm", "yarn", "bun", "turbo"}
+PKG_SCRIPT_RE = re.compile(
+    r"^(t|test|tests|test:.*|check|check:.*|build|build:.*|lint|lint:.*|typecheck|type-check"
+    r"|typecheck:.*|e2e|e2e:.*|ci|verify|vitest|jest|playwright)$"
+)
+# Subcommands that take a tool name next: `pnpm exec vitest`, `bunx playwright test`, `npx tsc -b`.
+PKG_RUNNERS = {"run", "run-script", "exec", "x", "dlx"}
+PKG_STANDALONE_RUNNERS = {"npx", "bunx", "pnpx"}
+# Options that take a value, skipped when looking for the script name.
+PKG_VALUE_FLAGS = {"--filter", "-F", "--dir", "-C", "--prefix", "--workspace", "--cwd", "--cache-dir"}
+# Tools that are heavy whenever they run (unless asked for only their version or help).
+HEAVY_TOOLS = {"vitest", "jest", "tsc", "eslint", "biome", "esbuild"}
+# Tools that are heavy for particular subcommands: tool -> subcommands.
+HEAVY_SUBCOMMANDS = {
+    "playwright": {"test"},
+    "cargo": {"build", "test", "clippy", "nextest", "check", "bench"},
+    "next": {"build"},
+    "vite": {"build"},
+    "go": {"build", "test", "vet"},
+}
+TOOLS = HEAVY_TOOLS | set(HEAVY_SUBCOMMANDS)
+INFO_FLAGS = {"--version", "-v", "-V", "--help", "-h", "--init"}
+# Words that only wrap the real command; skipped (with their option/number arguments).
+WRAPPERS = {"time", "nohup", "exec", "env", "command", "nice", "ionice", "timeout", "setsid", "stdbuf", "sudo"}
+SHELLS = {"bash", "sh", "zsh", "dash"}
+OPERATORS = {"&&", "||", ";", "|", "&", "|&", "(", ")", "{", "}"}
+# ------------------------------------------------------------------------------------------
+
+
+def tokenize(text):
+    """Split a shell command into segments of unquoted words (quotes removed)."""
+    segments, words, cur, has = [], [], [], False
+    i, n = 0, len(text)
+
+    def end_word():
+        nonlocal cur, has
+        if has:
+            words.append("".join(cur))
+        cur, has = [], False
+
+    def end_segment():
+        nonlocal words
+        end_word()
+        if words:
+            segments.append(words)
+        words = []
+
+    while i < n:
+        c = text[i]
+        if c == "\\" and i + 1 < n:
+            if text[i + 1] != "\n":
+                cur.append(text[i + 1])
+                has = True
+            i += 2
+        elif c == "'":
+            j = text.find("'", i + 1)
+            j = n if j < 0 else j
+            cur.append(text[i + 1:j])
+            has = True
+            i = j + 1
+        elif c == '"':
+            j, buf = i + 1, []
+            while j < n and text[j] != '"':
+                if text[j] == "\\" and j + 1 < n:
+                    j += 1
+                buf.append(text[j])
+                j += 1
+            cur.append("".join(buf))
+            has = True
+            i = j + 1
+        elif c == "#" and not has:
+            while i < n and text[i] != "\n":
+                i += 1
+        elif c == "\n" or c == ";" or c == "(" or c == ")":
+            end_segment()
+            i += 1
+        elif c == "&" or c == "|":
+            if i + 1 < n and text[i + 1] == ">" or (c == "&" and cur and cur[-1][-1:] in "<>"):
+                cur.append(c)  # &> and >& redirections
+                has = True
+                i += 1
+            else:
+                end_segment()
+                i += 2 if i + 1 < n and text[i + 1] in "&|" else 1
+        elif c in " \t\r":
+            end_word()
+            i += 1
+        else:
+            cur.append(c)
+            has = True
+            i += 1
+    end_segment()
+    return segments
+
+
+def strip_prefix(words):
+    """Drop leading VAR=value words and wrapper commands."""
+    i = 0
+    while i < len(words):
+        w = words[i]
+        if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", w):
+            i += 1
+        elif os.path.basename(w) in WRAPPERS:
+            i += 1
+            while i < len(words) and (words[i].startswith("-") or re.match(r"^[0-9][0-9.smhd]*$", words[i])
+                                      or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[i])):
+                i += 1
+        else:
+            break
+    return words[i:]
+
+
+def skip_leading(words, flags_with_value=()):
+    """Return words after leading options (and +toolchain words such as cargo +nightly)."""
+    i = 0
+    while i < len(words):
+        w = words[i]
+        if w in flags_with_value:
+            i += 2
+        elif w.startswith("-") or w.startswith("+"):
+            i += 1
+        else:
+            break
+    return words[i:]
+
+
+def tool_is_heavy(words):
+    """words[0] is a tool name (already basename'd)."""
+    tool, rest = words[0], words[1:]
+    if tool in HEAVY_TOOLS:
+        return not any(w in INFO_FLAGS for w in rest)
+    if tool in HEAVY_SUBCOMMANDS:
+        sub = skip_leading(rest)
+        return bool(sub) and sub[0] in HEAVY_SUBCOMMANDS[tool]
+    return False
+
+
+def segment_is_heavy(words):
+    words = strip_prefix(words)
+    if not words:
+        return False
+    first = os.path.basename(words[0])
+    if first == "heavy":
+        return False
+    if first in SHELLS:
+        # bash -c "pnpm test": judge the inner command.
+        for k, w in enumerate(words[1:-1], 1):
+            if re.match(r"^-[a-z]*c[a-z]*$", w):
+                return command_heavy(words[k + 1]) is not None
+        return False
+    if first in PKG_STANDALONE_RUNNERS:
+        rest = skip_leading(words[1:])
+        return bool(rest) and tool_is_heavy([os.path.basename(rest[0])] + rest[1:])
+    if first in PKG_MANAGERS:
+        rest = skip_leading(words[1:], PKG_VALUE_FLAGS)
+        if not rest:
+            return False
+        if rest[0] in PKG_RUNNERS:
+            rest = skip_leading(rest[1:], PKG_VALUE_FLAGS)
+            if not rest:
+                return False
+            if os.path.basename(rest[0]) in TOOLS:
+                return tool_is_heavy([os.path.basename(rest[0])] + rest[1:])
+        return bool(PKG_SCRIPT_RE.match(rest[0]))
+    return tool_is_heavy([first] + words[1:])
+
+
+def command_heavy(text):
+    """Return the first unwrapped heavy segment as text, or None."""
+    for words in tokenize(text):
+        if segment_is_heavy(words):
+            return " ".join(strip_prefix(words))
+    return None
+
+
+def deny(command, segment):
+    reason = (
+        f"Blocked by heavy-gate: `{segment}` is a heavy job and must run through the `heavy` wrapper, "
+        "which limits concurrent builds/tests on this machine and caps their memory and CPU. "
+        f"Rerun with the wrapper in front of that command, for example `heavy {segment}` "
+        "(after any `cd ... &&`). Do not work around this check."
+    )
+    print(json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "deny",
+        "permissionDecisionReason": reason,
+    }}))
+
+
+def main():
+    if os.environ.get("HEAVY_GATE") == "off" or os.environ.get("HEAVY_ACTIVE"):
+        return 0
+    try:
+        data = json.load(sys.stdin)
+        command = data["tool_input"]["command"]
+        if not isinstance(command, str):
+            return 0
+        segment = command_heavy(command)
+    except Exception:
+        return 0
+    if segment:
+        deny(command, segment)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

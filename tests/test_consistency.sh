@@ -33,6 +33,7 @@ echo "==> 3. Validate Python scripts compile"
 b=$fail
 python3 -m py_compile bin/cargo-target-prune || err "py_compile failed: bin/cargo-target-prune"
 python3 -m py_compile bin/disk-clean || err "py_compile failed: bin/disk-clean"
+python3 -m py_compile bin/heavy-gate || err "py_compile failed: bin/heavy-gate"
 python3 -m unittest -q tests/test_disk_clean.py >/dev/null 2>&1 || err "unit tests failed: tests/test_disk_clean.py"
 [ "$fail" -eq "$b" ] && pass "Python helper scripts compile cleanly"
 
@@ -141,6 +142,11 @@ elif [ "$?" -ne 1 ]; then
 fi
 [ "$fail" -eq "$b" ] && pass "skills/manifest.json, notices, and skills/bank/ are 100% consistent"
 
+# SO workflow patches must match context rather than fixed line numbers.
+if grep -Eq '^@@ -[0-9]+,0 ' config/so/workflow.patch || grep -Fq -- '--unidiff-zero' components/so.sh; then
+  err "SO workflow patch must retain context and use plain git apply"
+fi
+
 echo "==> 6. Validate setup.sh --list and --dry-run in clean HOME"
 ./setup.sh --list >/dev/null || err "setup.sh --list failed"
 tmp_home=$(mktemp -d)
@@ -155,7 +161,6 @@ for target in \
   "$tmp_home/.claude/CLAUDE.md" \
   "$tmp_home/.codex/config.toml" \
   "$tmp_home/.config/so/config.toml" \
-  "$tmp_home/.config/tokenimum/config.toml" \
   "$tmp_home/.config/otherskill/otherskill.config.json" \
   "$tmp_home/.config/systemd/user" \
   "$tmp_home/.local/bin/mem-guard" \
@@ -218,12 +223,12 @@ grep -q '0 skill installs queued' <<<"$rerun_out" || err "components/skills.sh f
 rm -rf "$fx_root"
 [ "$fail" -eq "$b" ] && pass "components/skills.sh fetches pinned commit SHAs, preserves root LICENSE, cleans temp cache, and reruns idempotently"
 
-echo "==> 8. Validate OtherSkill manifest pin and config placement (regression check)"
+echo "==> 8. Validate OtherSkill manifest default and config placement (regression check)"
 b=$fail
 os_ver=$(jq -r '.tools[] | select(.name=="otherskill") | .version' manifest/tools.json)
 os_chk=$(jq -r '.tools[] | select(.name=="otherskill") | .check' manifest/tools.json)
-[ "$os_ver" = "2b42cf41dd14ca784b8d0774b6d2ee853920c141" ] \
-  || err "manifest/tools.json otherskill version must be 2b42cf41dd14ca784b8d0774b6d2ee853920c141 (got: $os_ver)"
+[ "$os_ver" = "latest" ] \
+  || err "manifest/tools.json otherskill version must be latest (got: $os_ver)"
 [[ "$os_chk" == *"rev-parse HEAD"* ]] \
   || err "manifest/tools.json otherskill check must use rev-parse HEAD (got: $os_chk)"
 grep -q 'place_otherskill_config' components/otherskill.sh \
@@ -317,7 +322,7 @@ compgen -G "$os_dest.agent-home-bak.*" >/dev/null || err "place_otherskill_confi
 OPENROUTER_API_KEY=fixture-router run_place_otherskill unset 0 0 \
   "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest" >/dev/null
 jq -e '.provider == "openrouter" and (.model | endswith(":free"))' "$os_dest" >/dev/null \
-  || err "OpenRouter-only setup must use an explicit free model supported by the OtherSkill pin"
+  || err "OpenRouter-only setup must use an explicit free model supported by OtherSkill"
 TYPESAFE_API_KEY=fixture-typesafe run_place_otherskill unset 0 0 \
   "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest" >/dev/null
 jq -e '.provider == "typesafe" and .model == "jev-latest"' "$os_dest" >/dev/null \
@@ -345,7 +350,7 @@ jq -e '[.fallback[]? | select(.provider == "cloudflare")] | length == 0' "$os_de
   || err "bot otherskill config still has cloudflare fallback when CLOUDFLARE_ACCOUNT_ID is unset"
 
 rm -rf "$os_root"
-[ "$fail" -eq "$b" ] && pass "OtherSkill manifest pin and config placement behave cleanly"
+[ "$fail" -eq "$b" ] && pass "OtherSkill manifest default and config placement behave cleanly"
 
 echo "==> 9. Validate checkout, installation and backup safety"
 b=$fail
@@ -425,6 +430,7 @@ CLAUDE
   tree_rss_mb() { printf '300'; }
   start_time() { printf '1'; }
   descendants() { :; }
+  scope_dir() { :; } # Never stop the test runner's heavy scope.
   kill() { :; }
   notify() { printf '%s\n' "$3"; }
   notice=$(freeze "$BASHPID")
@@ -527,9 +533,8 @@ if candidates=$(git grep --no-index --exclude-standard -Iin -E "$contact_pattern
   # Keep exact public project links, upstream license credits and reserved example addresses.
   unexpected=$(sed -E \
     -e '/^LICENSE:[0-9]+:Copyright \(c\) 2026 datamonste[r]r$/d' \
-    -e 's#https://github\.com/datamonste[r]r/(agent-home|so|other-skill|tokenimum)(\.git)?([^[:alnum:]_./-]|$)#\3#g' \
+    -e 's#https://github\.com/datamonste[r]r/(agent-home|so|other-skill)(\.git)?([^[:alnum:]_./-]|$)#\3#g' \
     -e 's#(^|[^[:alnum:]_./-])datamonste[r]r/agent-home([/@`[:space:]]|$)#\1\2#g' \
-    -e 's#https://raw\.githubusercontent\.com/datamonste[r]r/tokenimum/(main|[[:xdigit:]]{40})/install\.sh([^[:alnum:]_./-]|$)#\2#g' \
     -e 's#[[:alnum:]_.%+-]+@example\.(com|net|org|invalid)\b##g' \
     -e '/^skills\/bank\/ui-styling\/canvas-fonts\/[^:]+-OFL\.txt:/d' \
     -e '/^skills\/bank\/design-system\/scripts\/generate-slide\.py:/s/hello[@]claudekit\.ai//g' \

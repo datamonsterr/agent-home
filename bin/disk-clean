@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """disk-clean: find and remove rebuildable disk usage left by coding agents.
 
+  disk-clean audit --all --json     inventory before cleanup (--cached for follow-up queries)
   disk-clean report                 where the space is, and what is safe to remove
   disk-clean clean [--dry-run]      remove what is safe now (idle build output, stale scratchpads,
                                     merged SO run worktrees; tool caches when space is low)
@@ -22,6 +23,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import stat
+import tempfile
 import time
 
 HOME = Path.home()
@@ -109,12 +112,14 @@ def own_lineage():
     return pids
 
 
-def process_paths():
+def process_paths(owners=None):
     """cwd, open files and mapped files of every readable process except this one's lineage."""
     mine, paths = own_lineage(), set()
     for entry in os.scandir('/proc'):
         if not entry.name.isdigit() or int(entry.name) in mine:
             continue
+        if owners is not None:
+            paths = set()
         base = entry.path
         with suppress(OSError):
             paths.add(os.readlink(f'{base}/cwd'))
@@ -127,7 +132,10 @@ def process_paths():
                 parts = line.split(None, 5)
                 if len(parts) == 6 and parts[5].startswith('/'):
                     paths.add(parts[5].removesuffix(' (deleted)'))
-    return paths
+        if owners is not None:
+            for path in paths:
+                owners.setdefault(path, set()).add(int(entry.name))
+    return paths if owners is None else set(owners)
 
 
 def uses(paths, directory):
@@ -525,9 +533,267 @@ def cmd_worktree(args):
     return 0
 
 
+
+# ---------------------------------------------------------------- read-only inventory
+
+def audit_roots(all_dirs):
+    roots = default_roots()
+    if all_dirs and not os.environ.get('DISK_CLEAN_ROOTS'):
+        roots = [HOME, Path('/tmp'), cache_home(), Path('/media/storage/cache')]
+        roots = [p for p in roots if p.exists()]
+    result = []
+    for path in sorted(set(p.absolute() for p in roots), key=lambda p: (len(p.parts), str(p))):
+        if not any(path.is_relative_to(r) for r in result):
+            result.append(path)
+    return result
+
+
+def audit_inventory(roots, errors):
+    """Charge each inode once to its nearest category. Never follow symlinks."""
+    known = {p: name for name, p, _ in tool_caches()}
+    known.update({HOME / p: kind for kind, paths in {
+        'history': ['.codex/sessions', '.codex/archived_sessions', '.claude/projects',
+                    '.config/so/runs', '.local/share/opencode', '.config/orca'],
+        'credentials': ['.ssh', '.gnupg', '.aws', '.password-store'],
+        'sdk': ['.rustup/toolchains', '.local/share/android-sdk', 'Android/Sdk'],
+        'gradle-cache': ['.gradle/caches', '.gradle/wrapper'],
+        'registry': ['.cargo/registry', '.cargo/git'],
+        'trash': ['.local/share/Trash'],
+    }.items() for p in paths})
+    scratch = cache_home() / 'tmp' / f'claude-{os.getuid()}'
+    items, links = [], set()
+    fixed = set(known.values()) | {'scratch', 'metadata', 'cargo', 'node', 'android'}
+
+    def category(p):
+        if p in known:
+            return known[p]
+        if (p / '.git').exists():
+            return 'worktree'
+        if p.name == '.git':
+            return 'metadata'
+        if p.name == 'node_modules':
+            return 'node'
+        if p.name == 'target':
+            tag = p / 'CACHEDIR.TAG'
+            if tag.is_file() and not tag.is_symlink() and is_cargo_tag(tag):
+                return 'cargo'
+        if p.name in ('build', '.gradle') and 'android' in p.parts[-3:]:
+            return 'android'
+        if p.parent.parent == scratch and p.parent.name.startswith('-'):
+            return 'scratch'
+        return None
+
+    def scan(p, st, parent, owner, depth):
+        try:
+            kind = None if parent and parent.kind in fixed else category(p)
+        except PermissionError:
+            errors.append(f'permission denied: {p}')
+            if parent:
+                parent.problem = 'partial scan'
+            return
+        if kind == 'worktree':
+            owner = p
+        if not parent or kind or (depth <= 2 and parent.kind == 'other'):
+            item = Item(kind or 'other', p, owner)
+            item.uid, item.problem, item.shared = st.st_uid, None, 0
+            items.append(item)
+        else:
+            item = parent
+        if st.st_uid != item.uid:
+            item.problem = 'mixed ownership'
+        item.bytes += st.st_blocks * 512
+        item.mtime = max(item.mtime, st.st_mtime)
+        try:
+            with os.scandir(p) as entries:
+                for e in entries:
+                    try:
+                        s = e.stat(follow_symlinks=False)
+                        if s.st_dev != st.st_dev:
+                            errors.append(f'mount boundary: {e.path}')
+                            item.problem = 'mount boundary'
+                            continue
+                        if stat.S_ISDIR(s.st_mode):
+                            if item.kind in fixed and e.name == '.git':
+                                item.problem = 'contains Git data'
+                            if depth >= 256:
+                                raise OSError(f'depth limit at {e.path}')
+                            scan(Path(e.path), s, item, owner, depth + 1)
+                            continue
+                        if s.st_uid != item.uid:
+                            item.problem = 'mixed ownership'
+                        if s.st_nlink > 1:
+                            key = (s.st_dev, s.st_ino)
+                            if key in links:
+                                continue
+                            links.add(key)
+                            item.shared += s.st_blocks * 512
+                        if ((e.name == '.git' and item.kind != 'worktree')
+                                or e.name in ('.env', 'credentials.json', 'id_rsa', 'id_ed25519')
+                                or e.name.endswith(('.pem', '.key', '.redb', '.sqlite', '.sqlite3'))):
+                            item.problem = 'contains sensitive or repository data'
+                        item.bytes += s.st_blocks * 512
+                        item.mtime = max(item.mtime, s.st_mtime)
+                    except FileNotFoundError:
+                        continue
+                    except OSError as exc:
+                        item.problem = 'partial scan'
+                        errors.append(str(exc))
+        except OSError as exc:
+            item.problem = 'partial scan'
+            errors.append(str(exc))
+    for root in roots:
+        try:
+            st = root.lstat()
+            if not stat.S_ISDIR(st.st_mode):
+                errors.append(f'not a directory: {root}')
+                continue
+            scan(root, st, None, None, 0)
+        except OSError as exc:
+            errors.append(str(exc))
+    return items
+
+
+def audit_rows(items, agents, processes, now, reliable):
+    busy = {}
+    for name, pids in processes.items():
+        if name.startswith('/'):
+            path = Path(name)
+            for p in (path, *path.parents):
+                busy.setdefault(p, set()).update(pids)
+    rows = []
+    so = {Path(r['path']): r for r in agents.so_runs if r.get('path')}
+    for item in items:
+        p, kind = item.path, item.kind
+        pids = busy.get(p, set()) | busy.get(item.owner, set())
+        active = pids or (item.owner and agents.busy(item.owner))
+        if item.owner and kind in ('cargo', 'node', 'android'):
+            try:
+                item.mtime = max(item.mtime, git_activity(item.owner))
+            except (IndexError, UnicodeError):
+                item.problem = 'invalid Git metadata'
+        verdict, reason, command = 'protected', 'unclassified data', None
+        if item.problem or item.uid != os.getuid():
+            reason = item.problem or 'owned by another user'
+        elif kind in ('credentials', 'metadata', 'registry'):
+            reason = 'private or repository data'
+        elif active:
+            verdict, reason = 'deferred', 'open files, process or active agent'
+        elif kind == 'worktree' and not reliable:
+            verdict, reason = 'deferred', 'agent activity unknown'
+        elif kind == 'worktree':
+            r = so.get(p, {})
+            reason = 'checkout, merge status unverified'
+            if r.get('state') and r['state'] not in SO_FINISHED:
+                reason = 'SO run ' + r['state']
+            elif p.is_relative_to(HOME) and (p / '.git').is_file() and not (p / '.git').is_symlink():
+                dirty = run(['git', '--no-optional-locks', 'status', '--porcelain', '--ignored=matching'], cwd=p)
+                if dirty != '':
+                    reason = 'dirty, ignored files or unavailable Git status'
+                elif any(run(['git', 'merge-base', '--is-ancestor', 'HEAD', base], cwd=p) == ''
+                         for base in ('origin/main', 'main')):
+                    verdict, reason = 'approval', 'clean, merged into local main or origin/main'
+                else:
+                    reason = 'unmerged or unknown base'
+        elif kind in ('cargo', 'node', 'android', 'scratch'):
+            idle = {'cargo': ('TARGET', 6), 'android': ('TARGET', 6),
+                    'node': ('MODULES', 24), 'scratch': ('SCRATCH', 48)}
+            key, hours = idle[kind]
+            locked = kind == 'cargo' and cargo_lock_busy(p)
+            decision, reason = decide(item, now, env_num(f'DISK_CLEAN_{key}_IDLE_H', hours), locked)
+            if not reliable:
+                verdict, reason = 'deferred', 'agent activity unknown'
+            elif decision == 'keep':
+                verdict = 'deferred'
+            elif (kind in ('scratch', 'android') or not item.owner
+                  or not p.is_relative_to(HOME) or p.is_relative_to(HOME / 'dotfiles')):
+                verdict, reason = 'approval', reason + ', verify contents and owner'
+            elif run(['git', 'ls-files', '--', str(p)], cwd=item.owner) != '' or \
+                 run(['git', 'check-ignore', '-q', '--', str(p)], cwd=item.owner) != '':
+                verdict, reason = 'protected', 'tracked or not confirmed ignored'
+            else:
+                verdict = 'safe'
+                command = 'disk-clean clean --dry-run' + (' --full' if kind == 'node' else '')
+        elif kind != 'other':
+            verdict, reason = 'approval', 'review retention and scope'
+            if kind in ('uv cache', 'pnpm store'):
+                command = 'uv cache prune' if kind == 'uv cache' else 'pnpm store prune'
+        rows.append(dict(path=str(p), kind=kind, bytes=item.bytes, last_activity=item.mtime,
+                         uid=item.uid, owner=str(item.owner) if item.owner else None,
+                         pids=sorted(pids), verdict=verdict, reason=reason, command=command,
+                         reclaimable_bytes=item.bytes-item.shared if verdict == 'safe' else 0))
+    return sorted(rows, key=lambda r: -r['bytes'])
+
+
+def cmd_audit(args):
+    roots = audit_roots(args.all)
+    scope = [str(p) for p in roots]
+    cache = cache_home() / 'disk-clean-audit.json'
+    if args.cached:
+        try:
+            data = json.loads(cache.read_text())
+            if data['roots'] != scope or data['all'] != args.all:
+                raise ValueError('scope changed')
+        except (OSError, KeyError, ValueError, TypeError) as exc:
+            print(f'disk-clean: run a fresh audit ({exc})', file=sys.stderr)
+            return 1
+    else:
+        errors, processes = [], {}
+        now = time.time()
+        items = audit_inventory(roots, errors)
+        orca = os.environ.get('ORCA_CLI_COMMAND') or 'orca-ide'
+        workers = run([orca, 'orchestration', 'worker-list', '--environment', 'local'])
+        runs = run(['so', '--json', 'worktrees', 'list'])
+        try:
+            records = json.loads(runs or '')
+            if not isinstance(records, list) or any(not isinstance(r, dict) for r in records):
+                runs = None
+        except ValueError:
+            runs = None
+        if not workers or 'scope.source=' not in workers:
+            workers = None
+        if workers is None or runs is None:
+            errors.append('Orca or SO activity unavailable')
+        agents = Agents(workers or '', parse_so_runs(runs))
+        process_paths(processes)
+        rows = audit_rows(items, agents, processes, time.time(), workers is not None and runs is not None)
+        totals = {v: sum(r['bytes'] for r in rows if r['verdict'] == v)
+                  for v in ('safe', 'deferred', 'approval', 'protected')}
+        data = dict(roots=scope, all=args.all, started_at=now, scanned_at=time.time(),
+                    totals_bytes=totals, reclaimable_bytes=sum(r['reclaimable_bytes'] for r in rows),
+                    items=rows, errors=errors, complete=not errors)
+        tmp = None
+        try:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(mode='w', dir=cache.parent, delete=False) as tmp:
+                json.dump(data, tmp)
+            os.replace(tmp.name, cache)
+        except OSError as exc:
+            if tmp:
+                with suppress(OSError):
+                    os.unlink(tmp.name)
+            print(f'disk-clean: cache unavailable ({exc})', file=sys.stderr)
+    data['cached'] = args.cached
+    if args.json:
+        print(json.dumps(data))
+    else:
+        print('Cached' if args.cached else 'Fresh', time.ctime(data['scanned_at']))
+        for v, size in data['totals_bytes'].items():
+            print(f'{v:10} {human(size)}')
+        print('Estimated reclaimable', human(data['reclaimable_bytes']))
+        for r in data['items'][:30]:
+            print(human(r['bytes']), r['verdict'], r['path'], r['reason'])
+        if data['errors']:
+            print('Incomplete audit:', len(data['errors']), 'errors, use --json for details')
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
+    a = sub.add_parser('audit', help='inventory disk usage without cleanup')
+    a.add_argument('--all', action='store_true', help='cover home and /tmp or DISK_CLEAN_ROOTS')
+    a.add_argument('--json', action='store_true', help='emit all rows and coverage errors')
+    a.add_argument('--cached', action='store_true', help='read the previous snapshot for this scope')
     r = sub.add_parser('report', help='show where the space is')
     r.add_argument('--top', type=int, default=20)
     r.add_argument('--verbose', action='store_true')
@@ -543,6 +809,8 @@ def main(argv=None):
     if sys.platform != 'linux':
         print('disk-clean: Linux only')
         return 0
+    if args.cmd == 'audit':
+        return cmd_audit(args)
     if args.cmd == 'report':
         args.low = False
         return cmd_report(args)

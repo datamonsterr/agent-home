@@ -64,6 +64,7 @@ class InUse(unittest.TestCase):
                 self.assertTrue(dc.uses(dc.process_paths(), Path(d).resolve()))
             finally:
                 proc.kill()
+                proc.wait()
 
     def test_held_cargo_lock_is_busy(self):
         import fcntl
@@ -125,6 +126,84 @@ class Discovery(unittest.TestCase):
                 dc.Agents.__init__.__defaults__ = (None, None)
             self.assertFalse((wt / 'target').exists())
             self.assertTrue((wt / 'src' / 'main.rs').exists())
+
+
+class Audit(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.agents = dc.Agents('scope.source=all', [])
+        from unittest.mock import patch
+        self.enterContext(patch.object(dc, 'HOME', self.root))
+
+    def rows(self, processes=None, reliable=True):
+        errors = []
+        items = dc.audit_inventory([self.root], errors)
+        self.assertEqual(errors, [])
+        rows = dc.audit_rows(items, self.agents, processes or {}, time.time() + 86400, reliable)
+        return {Path(row['path']): row for row in rows}
+
+    def test_build_and_activity(self):
+        git(self.root, 'init')
+        (self.root / '.gitignore').write_text('target/\n')
+        target = cargo_target(self.root / 'target')
+        row = self.rows()[target]
+        self.assertEqual(row['verdict'], 'safe')
+        self.assertGreater(row['reclaimable_bytes'], 0)
+        row = self.rows({str(target / 'debug/blob'): {42}})[target]
+        self.assertEqual((row['pids'], row['verdict']), ([42], 'deferred'))
+        self.assertEqual(self.rows(reliable=False)[target]['verdict'], 'deferred')
+        (target / 'nested/.git').mkdir(parents=True)
+        self.assertEqual(self.rows()[target]['verdict'], 'protected')
+
+    def test_nested_data_and_hardlinks(self):
+        d = self.root / 'android/app/build'
+        d.mkdir(parents=True)
+        nested = self.root / 'node_modules/a/node_modules'
+        nested.mkdir(parents=True)
+        blob = d / 'blob'
+        blob.write_bytes(b'x' * 8192)
+        os.link(blob, d / 'alias')
+        (self.root / 'cycle').symlink_to(self.root)
+        rows = self.rows()
+        self.assertNotIn(nested, rows)
+        self.assertEqual(rows[d]['kind'], 'android')
+        self.assertEqual(rows[d]['bytes'], (d.stat().st_blocks + blob.stat().st_blocks) * 512)
+        self.assertEqual(rows[d]['verdict'], 'approval')
+        self.assertEqual(sum(r['reclaimable_bytes'] for r in rows.values()), 0)
+
+    def test_history_and_credentials_never_safe(self):
+        history = self.root / '.claude/projects'
+        secret = self.root / '.ssh'
+        history.mkdir(parents=True)
+        secret.mkdir()
+        cargo_target(history / 'target')
+        rows = self.rows()
+        self.assertEqual(rows[secret]['verdict'], 'protected')
+        self.assertEqual(rows[history]['verdict'], 'approval')
+        self.assertNotIn(history / 'target', rows)
+
+    def test_private_cache_scope_and_refresh(self):
+        import json
+        env = dict(os.environ, XDG_CACHE_HOME=str(self.root / 'cache'),
+                   DISK_CLEAN_ROOTS=os.pathsep.join(map(str, [self.root, self.root / 'nested'])),
+                   PATH='/nonexistent', ORCA_CLI_COMMAND='/nonexistent')
+        cmd = [os.sys.executable, str(ROOT / 'bin/disk-clean'), 'audit', '--all', '--json']
+        def read(*args):
+            return json.loads(subprocess.check_output(cmd + list(args), env=env))
+        first = read()
+        self.assertEqual(first['roots'], [str(self.root)])
+        self.assertFalse(first['complete'])
+        self.assertFalse(first['cached'])
+        self.assertEqual((self.root / 'cache/disk-clean-audit.json').stat().st_mode & 0o777, 0o600)
+        cargo_target(self.root / 'target')
+        snap = read('--cached')
+        self.assertTrue(snap['cached'])
+        self.assertEqual(snap['items'], first['items'])
+        self.assertIn('cargo', [r['kind'] for r in read()['items']])
+        env['DISK_CLEAN_ROOTS'] = str(self.root / 'target')
+        self.assertNotEqual(subprocess.run(cmd + ['--cached'], env=env, capture_output=True).returncode, 0)
 
 
 if __name__ == '__main__':

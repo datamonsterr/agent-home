@@ -1,9 +1,13 @@
 # shellcheck shell=bash
-# SO: built from the pinned commit, web UI embedded, so.service user unit.
+# SO: built from the resolved commit, web UI embedded, so.service user unit.
 main() {
   local dir=$AH_SRC_DIR/so rev target_dir
   local workflow=$AH_ROOT/config/so/workflow.patch build_id
-  rev=$(tool_field so version)
+  if ! rev=$(resolve_version so https://github.com/datamonsterr/so.git); then
+    [ -x "$AH_BIN_DIR/so" ] || have so || die 'could not resolve SO version and SO is not installed'
+    warn 'could not resolve SO version; keeping installed binary'
+    return 0
+  fi
   build_id=$(sha256sum <"$workflow") || die 'cannot hash SO workflow'
   build_id="$rev-${build_id%% *}"
   git_checkout https://github.com/datamonsterr/so.git "$dir" "$rev"
@@ -18,10 +22,10 @@ main() {
     run_install pnpm -C "$dir/web" install --frozen-lockfile
     run_install pnpm -C "$dir/web" build
     (
-      run_install git -C "$dir" apply --unidiff-zero "$workflow" || exit 1
-      trap 'run_install git -C "$dir" apply --reverse --unidiff-zero "$workflow" || exit 1' EXIT
+      run_install git -C "$dir" apply "$workflow" || exit 1
+      trap 'run_install git -C "$dir" apply --reverse "$workflow" || exit 1' EXIT
       run_install cargo build --release --locked --manifest-path "$dir/Cargo.toml" -p so
-    ) || die 'SO workflow patch, build or cleanup failed'
+    ) || die 'SO workflow patch, build or cleanup failed; installed binary preserved'
     target_dir=${CARGO_TARGET_DIR:-$dir/target}
     if [ "$DRY_RUN" = 1 ]; then
       log 'would resolve the Cargo target directory during setup'
@@ -48,9 +52,6 @@ main() {
   for f in "$AH_ROOT"/config/so/agents/*/AGENT.md; do
     place_config_file "$f" "$XDG_CONFIG_HOME/so/agents/$(basename "$(dirname "$f")")/AGENT.md"
   done
-  for f in "$AH_ROOT"/config/so/accounts/*.toml; do
-    place_once "$f" "$XDG_CONFIG_HOME/so/accounts/$(basename "$f")"
-  done
   local shared=$HOME/.agents/skills
   place_config_file "$dir/integrations/orca/skills/so-orca/SKILL.md" "$shared/so-orca/SKILL.md"
   place_config_file "$AH_ROOT/systemd/so.service.tmpl" "$XDG_CONFIG_HOME/systemd/user/so.service"
@@ -62,5 +63,4 @@ main() {
     record_integration so "$build_id"
   fi
   systemd_user_enable so.service "$reload"
-  warn "sign in SO accounts: so account login <name> (see so account list)"
 }

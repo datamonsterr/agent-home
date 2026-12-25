@@ -21,9 +21,11 @@ CALM_HOLD=${CALM_HOLD:-30}
 # Frozen builds still hold their memory. When nothing else heavy is running and memory has not
 # recovered for this long, the frozen trees are what uses it: resume them one at a time.
 STUCK_SECS=${STUCK_SECS:-180}
-# Top-level commands whose whole process tree gets frozen, youngest first.
+# Top-level commands whose whole process tree gets frozen, youngest first. Matched against the
+# executable's basename (/proc/PID/exe), not `ps comm`: Node 24 renames its main thread, so
+# node and vitest show comm=MainThread.
 # sccache runs rustc for every cargo client: its server is the tree root, never a lone rustc.
-HEAVY_RE=${HEAVY_RE:-'^(sccache|cargo|rustc|npm|pnpm|bun|node|python3?|pytest|playwright|chrome|chrome-headless|go|tsc|vite|next-server)$'}
+HEAVY_RE=${HEAVY_RE:-'^(sccache|cargo|rustc|npm|pnpm|bun|node|python[0-9.]*|pytest|playwright|chrome|chrome-headless|go|tsc|vite|vitest|next-server|esbuild|biome)$'}
 
 STATE_DIR="${XDG_RUNTIME_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}}/mem-guard"
 FROZEN="$STATE_DIR/frozen"
@@ -50,9 +52,31 @@ descendants() {
   for p in $(pgrep -P "$1"); do echo "$p"; descendants "$p"; done
 }
 
+# Executable basename of a pid: /proc/PID/exe, else argv0. Empty when unreadable.
+exe_name() {
+  local e
+  e=$(readlink "/proc/$1/exe" 2>/dev/null) || e=$(tr '\0' '\n' <"/proc/$1/cmdline" 2>/dev/null | head -n1)
+  e=${e% (deleted)}
+  echo "${e##*/}"
+}
+
+# `heavy` runs commands in transient scopes named heavy-*.scope. Their cgroup, when the pid is in one.
+scope_dir() {
+  local cg
+  cg=$(awk -F: '$1 == 0 {print $3}' "/proc/$1/cgroup" 2>/dev/null)
+  case "${cg##*/}" in heavy-*.scope) echo "/sys/fs/cgroup$cg" ;; esac
+}
+
+# Every pid to stop or resume with $1: its descendants plus the rest of its heavy scope.
+tree_members() {
+  local d
+  { descendants "$1"; d=$(scope_dir "$1"); [ -n "$d" ] && cat "$d/cgroup.procs" 2>/dev/null; } |
+    grep -vx "$1" | sort -un
+}
+
 tree_rss_mb() {
   local sum=0 p r
-  for p in "$1" $(descendants "$1"); do
+  for p in "$1" $(tree_members "$1"); do
     r=$(awk '/^VmRSS:/{print $2}' "/proc/$p/status" 2>/dev/null); sum=$((sum + ${r:-0}))
   done
   echo $((sum / 1024))
@@ -60,28 +84,61 @@ tree_rss_mb() {
 
 is_frozen() { grep -q "^$1 " "$FROZEN"; }
 
-# Heavy processes whose parent is not itself heavy (tree roots), owned by us.
-pick_target() {
-  local best="" best_start=0 pid comm ppid pcomm st
-  while read -r pid comm; do
-    [[ "$comm" =~ $HEAVY_RE ]] || continue
-    ppid=$(awk '/^PPid:/{print $2}' "/proc/$pid/status" 2>/dev/null) || continue
-    pcomm=$(cat "/proc/$ppid/comm" 2>/dev/null)
-    [[ "$pcomm" =~ $HEAVY_RE ]] && continue
+# Tree roots of heavy-* scopes, youngest first, owned by us: freezing the build a scope belongs
+# to is preferred over matching arbitrary processes.
+scope_roots() {
+  local dir pid ppid
+  for dir in "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service"/*/heavy-*.scope \
+    "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service"/heavy-*.scope; do
+    [ -r "$dir/cgroup.procs" ] || continue
+    while read -r pid; do
+      ppid=$(awk '/^PPid:/{print $2}' "/proc/$pid/status" 2>/dev/null) || continue
+      [ "$(scope_dir "$ppid")" = "$dir" ] || echo "$pid"
+    done <"$dir/cgroup.procs"
+  done
+}
+
+# Youngest of the pids on stdin that is not frozen, not the stuck one and holds 300 MB or more.
+youngest_big() {
+  local best="" best_start=0 pid st
+  while read -r pid; do
     is_frozen "$pid" && continue
     [ "$pid" = "${stuck_pid:-}" ] && continue
     [ "$(tree_rss_mb "$pid")" -lt 300 ] && continue
     st=$(start_time "$pid")
     if [ -n "$st" ] && [ "$st" -gt "$best_start" ]; then best=$pid; best_start=$st; fi
-  done < <(ps -u "$(id -u)" -o pid=,comm=)
+  done
   echo "$best"
 }
 
+# Heavy processes whose parent is not itself heavy (tree roots), owned by us, matched by
+# executable name. Builds running in heavy-* scopes are preferred.
+pick_target() {
+  local best pid ppid
+  best=$(scope_roots | youngest_big)
+  if [ -n "$best" ]; then echo "$best"; return; fi
+  while read -r pid; do
+    [ -z "$(scope_dir "$pid")" ] || continue
+    [[ "$(exe_name "$pid")" =~ $HEAVY_RE ]] || continue
+    ppid=$(awk '/^PPid:/{print $2}' "/proc/$pid/status" 2>/dev/null) || continue
+    [[ "$(exe_name "$ppid")" =~ $HEAVY_RE ]] && continue
+    echo "$pid"
+  done < <(ps -u "$(id -u)" -o pid=) | youngest_big
+}
+
 freeze() {
-  local pid=$1 rss desc=()
+  local pid=$1 rss desc=() scope
   rss=$(tree_rss_mb "$pid")
+  # A heavy scope has MemorySwapMax=0: a frozen build there keeps all its RAM and its heavy
+  # slot. Stop the scope instead; heavy reports the failure and frees the slot.
+  scope=$(scope_dir "$pid")
+  if [ -n "$scope" ]; then
+    systemctl --user stop "${scope##*/}" >/dev/null 2>&1 || return 1
+    notify critical "memory critical, stopped build" "${scope##*/} (pid $pid, ${rss} MB) stopped to free memory. Rerun it when memory recovers."
+    return 0
+  fi
   kill -STOP "$pid" 2>/dev/null || return 1
-  mapfile -t desc < <(descendants "$pid")
+  mapfile -t desc < <(tree_members "$pid")
   [ "${#desc[@]}" -gt 0 ] && kill -STOP "${desc[@]}" 2>/dev/null || true
   echo "$pid $(start_time "$pid")" >> "$FROZEN"
   notify critical "memory critical, froze build" "pid $pid (${rss} MB). Resumes when memory recovers. Resume now: kill -CONT -- \$(pgrep -g \$(ps -o pgid= $pid))"
@@ -94,7 +151,7 @@ resume_one() {
   sed -i '1d' "$FROZEN"
   [ "$(start_time "$pid")" = "$st" ] || return 0  # process gone or pid reused
   resumed_pid=$pid
-  mapfile -t desc < <(descendants "$pid")
+  mapfile -t desc < <(tree_members "$pid")
   kill -CONT "$pid" 2>/dev/null || true
   [ "${#desc[@]}" -gt 0 ] && kill -CONT "${desc[@]}" 2>/dev/null || true
   notify normal "memory recovered, resumed build" "pid $pid resumed. $(wc -l < "$FROZEN") still frozen."

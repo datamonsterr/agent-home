@@ -1,6 +1,6 @@
 # agent-home
 
-Scripted setup for a Linux coding-agent workstation. It installs selected agent CLIs, Orca, SO, OtherSkill, and tokenimum. It also applies agent settings, restores skills, and configures user services.
+Scripted setup for a Linux coding-agent workstation. It installs selected agent CLIs, Orca, SO, and OtherSkill. It also applies agent settings, restores skills, and configures user services.
 
 Use your dotfiles for shell, editor, terminal, and SSH settings. This repo manages the agent tools and templates. Sign in separately to create local accounts and session state.
 
@@ -16,6 +16,8 @@ cd agent-home
 ```
 
 Run setup as your regular user. It writes to your home directory and uses upstream packages and installers. The preview lists candidate installs without running tool version checks or creating temporary files. Review it and the [tool manifest](manifest/tools.json) first. For a smaller install, use `--only` and include any prerequisites you need. You can preinstall a tool yourself before running setup.
+
+Tools marked `latest` use the newest release and keep newer installed versions. SO, Tokimi and OtherSkill follow the default branch. Set `version` to an exact release or full commit SHA to force a pin. Downloads require a matching upstream checksum.
 
 ```sh
 ./setup.sh --only prereqs,agents
@@ -35,10 +37,11 @@ Setup adds missing managed settings while keeping existing user values. For file
 
 [.env.example](.env.example) lists supported variables and where to get API keys. To configure a provider, create a private copy with `install -m 600 .env.example .env`. Fill in only the values you need, using one unquoted `KEY=VALUE` per line. Keep `.env` out of Git. Some components save configured values in local tool settings.
 
-- Sign in with `claude`, `codex login`, `agy`, or `opencode auth login` for the CLIs you use. Use `so account list` and `so account login <name>` for SO accounts.
+- Sign in with `claude`, `codex login`, `agy`, or `opencode auth login` for the CLIs you use.
+- SO starts with no accounts. To enable delegation, add an account with `so account add <harness> --login`. Rerunning setup preserves accounts you add.
 - Start `orca-ide` and sign in. Create bot folders in Orca before running `./setup.sh --only orca-bots`. See the [Orca guide](docs/orca.md) for bots, automations, and project hooks.
 - Run `./setup.sh --only orca-colab` to add the Colab extension after installing Orca. Approve its fingerprint in Orca if prompted.
-- Set `TOKIMI_REPO` to a Git URL you can access to enable Tokimi. Setup uses the manifest pin unless you specify a full commit SHA in `TOKIMI_REF`. It installs Copilot hooks on first use and skips harnesses with linked write destinations unless you pass `--force`.
+- Set `TOKIMI_REPO` to a Git URL you can access to enable Tokimi. A full commit SHA in `TOKIMI_REF` overrides the manifest. It installs Copilot hooks on first use and skips harnesses with linked write destinations unless you pass `--force`.
 - `--only tts` requires a compatible `TTS_SERVER_REPO` and a GPU. Use `TTS_SERVER_REF` to select a specific source revision.
 - Install OtherSkill before running `--only skills`. The [skill catalog](skills/manifest.json) distinguishes bundled skills from upstream skills fetched at pinned revisions. Remotion's skill is fetched under its upstream terms.
 - `--only backup` installs a restic timer. Set `RESTIC_PASSWORD_FILE` and `RESTIC_LOCAL_REPO`, and initialize the repository with `restic init`. Use `BACKUP_PATHS_FILE` for a list of absolute paths to include. Set `BACKUP_INCLUDE_AGENT_STATE=1` to also include harness homes, which may contain credentials and chats. Choose a scope before enabling the timer, including on upgrades. For an offsite copy, configure rclone and set `RESTIC_OFFSITE_REPO`.
@@ -46,6 +49,12 @@ Setup adds missing managed settings while keeping existing user values. For file
 The [MCP manifest](manifest/mcp.json) shows which harnesses use each service. Adding Context7 to Codex requires Python 3.11 or newer to read the existing TOML safely. For Claude's Context7 or OpenRouter MCP server, set the matching key in the environment that launches Claude. Setup registers a reference to the variable. To migrate an existing user-scoped entry, remove it with `claude mcp remove <name> --scope user` and rerun `./setup.sh --only mcp`.
 
 `bin/skills-sync` restores vendored skills to the OtherSkill bank. Use `--dry-run` to preview, `--check` to report drift, `--only <name>` to select one skill, or `--bank-dir <path>` to choose the bank.
+
+## Heavy jobs
+
+Parallel agents that each run a full test or build can overload the machine. `bin/heavy <command...>` (installed to `~/.local/bin`) lets at most `HEAVY_SLOTS` (default 2) heavy commands run at once, waits for a slot for up to `HEAVY_WAIT` seconds (default 1800), and runs the command in a `systemd-run --user --scope` with `MemoryMax` (default 35% of RAM), `MemoryHigh` (90% of that), and `CPUQuota` (default 400%). It exports `RUNNER_UP_CORES`, `CARGO_BUILD_JOBS`, and `MAKEFLAGS` from the quota and kills everything left in the scope when the command ends. Override the limits in `~/.config/heavy/env`; see the header of `bin/heavy`. Without a systemd user session it falls back to `nice`/`ionice`.
+
+`bin/heavy-gate` is a PreToolUse hook for Claude Code and Codex. `./setup.sh --only configs` registers it next to your other hooks. It denies unwrapped test, check, build, lint, and typecheck commands and tells the agent to rerun them with `heavy`. Codex asks you to trust a new hook the first time (`/hooks`). Set `HEAVY_GATE=off` to disable it for a shell. `mem-guard` freezes `heavy-*` scopes first when memory runs low.
 
 ## Quality gates for other repos
 
