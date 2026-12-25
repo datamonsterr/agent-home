@@ -154,7 +154,9 @@ setup_gh() {
       if ! has_tty; then
         die "no tty available for GitHub login; rerun with GH_TOKEN=... or run: sudo -u $AGENT_USER -H gh auth login -h github.com -p https -w -s workflow"
       fi
-      run_as_user gh auth login -h github.com -p https -w -s workflow <"$BOOTSTRAP_TTY"
+      log "Enter the one-time code below at https://github.com/login/device (any device)"
+      # Without a terminal on stdin gh skips its prompts and only prints the code.
+      run_as_user gh auth login -h github.com -p https -w -s workflow </dev/null
     fi
   else
     log "GitHub CLI already authenticated for $AGENT_USER"
