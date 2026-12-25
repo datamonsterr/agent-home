@@ -32,7 +32,7 @@ record_failure() {
 }
 
 run_as_user() {
-  sudo -u "$AGENT_USER" -H env -u GH_TOKEN -u TAILSCALE_AUTHKEY \
+  sudo -u "$AGENT_USER" -H env -C "$AGENT_HOME" -u GH_TOKEN -u TAILSCALE_AUTHKEY \
     HOME="$AGENT_HOME" \
     USER="$AGENT_USER" \
     LOGNAME="$AGENT_USER" \
@@ -294,6 +294,8 @@ print_summary() {
 
 main() {
   trap cleanup EXIT
+  export PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"
+  cd /
   require_prereqs
   setup_tailscale
   setup_user

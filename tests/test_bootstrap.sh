@@ -184,8 +184,8 @@ if [ "${1:-}" = "clone" ]; then
     cat >"$dest/setup.sh" <<'SETUP'
 #!/usr/bin/env bash
 printf 'setup.sh %s\n' "$*" >>"$TEST_LOG"
-printf 'HOME=%s\nXDG_RUNTIME_DIR=%s\nDBUS_SESSION_BUS_ADDRESS=%s\nPATH=%s\nTOKIMI_REPO=%s\n' \
-  "$HOME" "${XDG_RUNTIME_DIR:-}" "${DBUS_SESSION_BUS_ADDRESS:-}" "$PATH" "${TOKIMI_REPO:-}" \
+printf 'HOME=%s\nPWD=%s\nXDG_RUNTIME_DIR=%s\nDBUS_SESSION_BUS_ADDRESS=%s\nPATH=%s\nTOKIMI_REPO=%s\n' \
+  "$HOME" "$(pwd)" "${XDG_RUNTIME_DIR:-}" "${DBUS_SESSION_BUS_ADDRESS:-}" "$PATH" "${TOKIMI_REPO:-}" \
   >"$TEST_STATE/setup_env"
 if [ -f "$TEST_STATE/fail_setup" ]; then
   exit 1
@@ -299,9 +299,10 @@ test_order_and_secrets() {
   grep -Fxq 'NON_INTERACTIVE=1' "$STATE/dotfiles_env" || fail "dotfiles missing NON_INTERACTIVE=1"
   grep -Fxq 'ENABLE_WARP_PROXY=0' "$STATE/dotfiles_env" || fail "dotfiles missing ENABLE_WARP_PROXY=0"
 
-  # Step 7 agent-home setup.sh env and args.
+  # Step 7 agent-home setup.sh env, cwd, and args.
   grep -Fxq 'setup.sh --skip orca-bots' "$LOG" || fail "setup.sh not invoked with --skip orca-bots"
   grep -Fxq "HOME=$USER_HOME" "$STATE/setup_env" || fail "setup.sh missing HOME"
+  grep -Fxq "PWD=$USER_HOME" "$STATE/setup_env" || fail "setup.sh did not run with cwd=$USER_HOME"
   grep -Fxq "XDG_RUNTIME_DIR=$RUN_USER_BASE/1001" "$STATE/setup_env" || fail "setup.sh missing XDG_RUNTIME_DIR"
   grep -Fxq "DBUS_SESSION_BUS_ADDRESS=unix:path=$RUN_USER_BASE/1001/bus" "$STATE/setup_env" \
     || fail "setup.sh missing DBUS_SESSION_BUS_ADDRESS"
