@@ -1,11 +1,18 @@
 # shellcheck shell=bash
 # Orca IDE (stablyai/orca): AppImage extracted to ~/.local/opt/orca, CLI linked as orca-ide.
 main() {
-  install_tool orca-ide
+  local server_bin=${ORCA_SERVER_BIN:-/opt/orca-server/bin/orca-ide}
+  local orca_cmd=orca-ide
+  if [ -x "$server_bin" ]; then
+    ok "orca-ide provided by headless Orca server ($server_bin); skipping AppImage"
+    orca_cmd=$server_bin
+  else
+    install_tool orca-ide
+  fi
   local skills=$HOME/.agents/skills
   if ! keep_config_directory_symlink "$skills/orca-cli/SKILL.md" &&
     ! keep_config_symlink "$skills/orca-cli" && ! keep_config_symlink "$skills/orchestration"; then
-    run_install orca-ide skills install --skill orca-cli --skill orchestration --agent universal
+    run_install "$orca_cmd" skills install --skill orca-cli --skill orchestration --agent universal
   fi
   place_config_file "$AH_ROOT/config/orca/artifacts-skill.md" "$skills/orca-artifacts/SKILL.md"
 }

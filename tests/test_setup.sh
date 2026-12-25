@@ -915,8 +915,30 @@ component_lists() {
   [ ! -e "$fixture/home/.local/bin/agent-backup" ] || fail 'setup ran an excluded optional component'
 }
 
+orca_headless_server() {
+  local server_bin="$fixture/opt/orca-server/bin/orca-ide"
+  mkdir -p "$(dirname "$server_bin")"
+  cat >"$server_bin" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >>"$HOME/orca-server.log"
+EOF
+  chmod +x "$server_bin"
+  printf '#!/bin/bash\nprintf "unexpected curl call: %%s\\n" "$*" >&2\nexit 1\n' >"$fixture/bin/curl"
+  chmod +x "$fixture/bin/curl"
+  # shellcheck disable=SC2016
+  env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
+    AH_ROOT="$ROOT" DRY_RUN=0 FORCE=0 ORCA_SERVER_BIN="$server_bin" \
+    bash -c 'set -euo pipefail; . "$1/lib/common.sh"; . "$1/components/orca.sh"; main' _ "$ROOT" >"$fixture/setup.log" 2>&1 \
+    || { tail -n 5 "$fixture/setup.log" >&2; fail 'headless orca component failed'; }
+  [ ! -e "$fixture/home/.local/opt/orca" ] || fail 'headless orca extracted desktop AppImage'
+  grep -Fxq 'skills install --skill orca-cli --skill orchestration --agent universal' "$fixture/home/orca-server.log" \
+    || fail 'headless orca did not install orca-cli and orchestration skills'
+  [ -f "$fixture/home/.agents/skills/orca-artifacts/SKILL.md" ] \
+    || fail 'headless orca did not install orca-artifacts skill'
+}
+
 if [ "$#" -eq 0 ]; then
-  set -- heavy_gate_hooks skip symlink colab colab_without_orca colab_probe_environment orca_bots_probe_environment dry_run_probes tokimi_copilot tokimi_selective_targets \
+  set -- heavy_gate_hooks skip symlink colab colab_without_orca colab_probe_environment orca_bots_probe_environment orca_headless_server dry_run_probes tokimi_copilot tokimi_selective_targets \
     tool_versions installer_environment config_directory_links config_root_aliases backup_preview backup_preview_no_envsubst only_csv skip_csv \
     claude_instructions claude_keybindings active_opencode_config nested_config_root \
     so_checkout_environment tokimi_environment systemd_environment so_without_codex claude_mcp_environment tokimi_checkout_diagnostics \
@@ -925,7 +947,7 @@ fi
 for test_case in "$@"; do
   reset_fixture
   case "$test_case" in
-    heavy_gate_hooks|skip|symlink|colab|colab_without_orca|dry_run_probes|tokimi_copilot|tokimi_selective_targets) "$test_case" ;;
+    heavy_gate_hooks|skip|symlink|colab|colab_without_orca|orca_headless_server|dry_run_probes|tokimi_copilot|tokimi_selective_targets) "$test_case" ;;
     colab_probe_environment) orca_probe_environment orca-colab ;;
     orca_bots_probe_environment) orca_probe_environment orca-bots ;;
     tool_versions|installer_environment|config_directory_links|config_root_aliases|active_opencode_config|nested_config_root) "$test_case" ;;

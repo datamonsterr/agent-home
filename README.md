@@ -4,6 +4,24 @@ Scripted setup for a Linux coding-agent workstation. It installs selected agent 
 
 Use your dotfiles for shell, editor, terminal, and SSH settings. This repo manages the agent tools and templates. Sign in separately to create local accounts and session state.
 
+## New headless machine
+
+On a fresh Debian 12/13 or Ubuntu 24.04/26.04 host with systemd, run as root (or pipe to `sudo bash`):
+
+```sh
+apt-get update && apt-get install -y curl && curl -fsSL https://raw.githubusercontent.com/datamonsterr/agent-home/main/bootstrap.sh | bash
+```
+
+For an unattended run:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/datamonsterr/agent-home/main/bootstrap.sh | sudo TAILSCALE_AUTHKEY=... GH_TOKEN=... bash
+```
+
+Interactive runs prompt for Tailscale login (URL) and GitHub CLI login (device code) over `/dev/tty`, then clone and run `dotfiles` (if accessible) and `agent-home`, start the headless Orca server, and print the Tailscale SSH target, Orca pairing command, and remaining CLI sign-ins. Rerunning is safe.
+
+Supported variables: `TAILSCALE_AUTHKEY`, `GH_TOKEN`, `AGENT_USER` (default `SUDO_USER` or `agent`), `DOTFILES_REPO` (default `<gh login>/dotfiles`), `DOTFILES_BRANCH` (default `linux-headless-agent`), `ENABLE_WARP_PROXY` (default `0`), `TOKIMI_REPO`.
+
 ## Preview and install
 
 Use Linux with Bash, Git, curl, jq, and gettext (`envsubst`). The package commands target Arch and Debian/Ubuntu. A systemd user session is needed to start the included services and timers.

@@ -534,6 +534,7 @@ if candidates=$(git grep --no-index --exclude-standard -Iin -E "$contact_pattern
   unexpected=$(sed -E \
     -e '/^LICENSE:[0-9]+:Copyright \(c\) 2026 datamonste[r]r$/d' \
     -e 's#https://github\.com/datamonste[r]r/(agent-home|so|other-skill)(\.git)?([^[:alnum:]_./-]|$)#\3#g' \
+    -e 's#https://raw\.githubusercontent\.com/datamonste[r]r/agent-home/main/bootstrap\.sh([^[:alnum:]_./-]|$)#\1#g' \
     -e 's#(^|[^[:alnum:]_./-])datamonste[r]r/agent-home([/@`[:space:]]|$)#\1\2#g' \
     -e 's#[[:alnum:]_.%+-]+@example\.(com|net|org|invalid)\b##g' \
     -e '/^skills\/bank\/ui-styling\/canvas-fonts\/[^:]+-OFL\.txt:/d' \
