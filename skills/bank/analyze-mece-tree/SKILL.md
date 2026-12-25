@@ -1,13 +1,13 @@
 ---
 name: analyze-mece-tree
-description: Analyze a problem from first principles (5W frame, first-principles keep/drop, 5M × 5Why) and build a MECE question tree with a QnA sheet as an .xlsx (Tổng quan, 5W, Nguyên lý gốc, 5M × 5Why, Câu hỏi, Cây, QnA, Nguồn, Kiểm tra). Use when asked to analyze, phân tích, break a problem down, build a MECE tree, question tree, cây câu hỏi, cây kịch bản, issue tree or QnA tree as a sheet.
+description: "Build a MECE issue tree, question tree or QnA workbook from first principles. Support plain text or XLSX with a 5W frame, 5M and 5 Why analysis. Phân tích vấn đề, cây câu hỏi, cây kịch bản, bảng QnA."
 ---
 
 # Analyze with a MECE question tree (QnA tree as a sheet)
 
 Turns a messy problem into one root question, a tree of questions whose answers are mutually exclusive and collectively exhaustive (MECE), leaves with a verdict and decisive evidence, and a QnA list of everything still unknown. Reference shape: `templates/Example-mece-tree.xlsx` (sheet `Cây`: "answer + Hỏi tiếp: next question", merged branches, leaf code, verdict, evidence, open-question count; sheet `QnA`).
 
-Thinking skills it chains (installed in `skills/`): `5w1h-analysis` (step 1), `first-principles` (step 2), `mece-issue-tree` (gates, step 5). When a project defines domain-specific risk or stress-test skills, apply those conventions on top of this builder.
+Use `first-principles` for step 2 and the local checks in step 5. For a text-only issue tree, identify the decision, population, timeframe and evidence available. Ask only for missing constraints that change the split. Use the [tree template](templates/issue-tree.md), [patterns](references/issue-tree-patterns.md) and [example](examples/issue-tree-example.md). Skip workbook generation for this mode. When a project defines domain-specific risk or stress-test skills, apply those conventions on top of this builder.
 
 ## Steps
 
@@ -26,7 +26,7 @@ Thinking skills it chains (installed in `skills/`): `5w1h-analysis` (step 1), `f
 - Leaves: `code` (short, branch-prefixed: N1a, R2b), `name`, `verdict` from the verdict list, `evidence` (the one fact that decides). Include innocent leaves (controls), so the tree does not push clean cases into a bad branch.
 - Unknown at a node or leaf = a QnA row (`leaves` = codes it affects), never a guess.
 
-**5 · MECE gates** (`skills/mece-issue-tree/references/mece-checks.md`): exclusivity (one case, two siblings?), exhaustiveness (a case with no option?), level integrity, clarity (two readers same branch?), usefulness (a data path per leaf?). Walk 5–10 invented cases through the tree using only the sheet text; a case that fits zero or two options is a break: fix the question, not the case.
+**5 · MECE gates** (`references/mece-checks.md`): exclusivity (one case, two siblings?), exhaustiveness (a case with no option?), level integrity, clarity (two readers same branch?), usefulness (a data path per leaf?). Walk 5–10 invented cases through the tree using only the sheet text; a case that fits zero or two options is a break: fix the question, not the case.
 
 **6 · Build the sheet.** Write the tree JSON (format: `references/tree-format.md`; worked synthetic example `templates/example-promo-abuse.json` → `templates/Example-mece-tree.xlsx`) in the scratchpad or the project's source folder, then:
 

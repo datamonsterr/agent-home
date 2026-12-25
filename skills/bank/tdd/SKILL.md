@@ -9,6 +9,8 @@ TDD is the red → green loop. This skill is the reference that makes that loop 
 
 When exploring the codebase, read `CONTEXT.md` (if it exists) so test names and interface vocabulary match the project's domain language, and respect ADRs in the area you're touching.
 
+For a bug, first reproduce the reported failure through a public interface. Run the new test and confirm it fails for the expected reason. Make the smallest fix and rerun the same test, then relevant neighbors. Keep refactoring green. See [testing anti-patterns](testing-anti-patterns.md) for mock and fixture pitfalls.
+
 ## What a good test is
 
 Tests verify behavior through public interfaces, not implementation details. Code can change entirely; tests shouldn't. A good test reads like a specification: "user can checkout with valid cart" tells you exactly what capability exists, and it survives refactors because it doesn't care about internal structure.

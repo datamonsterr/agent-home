@@ -25,28 +25,12 @@ export default {
       });
     }
 
-    const tkm = (kind, hostEvent, payload) => {
-      const input = JSON.stringify(payload);
-      if (Buffer.byteLength(input) > 100_000) return {};
-      return call("tkm-hook", ["--host", "opencode", "--event", kind,
-        "--host-event", hostEvent], kind === "prompt" ? 3000 : 1000, input);
-    };
-
     await session.hook("prompt", async (event) => {
       const text = event.prompt.text ?? "";
       if (!text.trim()) return;
-      const [skills, evidence] = await Promise.all([
-        call(join(homedir(), ".local/share/otherskill/bin/otherskill"),
-          ["find", "--agent", "opencode", "--prompt", text], 12_000),
-        tkm("prompt", "chat.message", {
-          hook: "chat.message",
-          input: { sessionID: event.sessionID },
-          output: { message: { id: event.messageID }, parts: [{ type: "text", text }] },
-        }),
-      ]);
-      const context = [skills?.context, evidence?.context]
-        .filter((value) => typeof value === "string" && value)
-        .join("\n\n");
+      const skills = await call(join(homedir(), ".local/share/otherskill/bin/otherskill"),
+        ["find", "--agent", "opencode", "--prompt", text], 12_000);
+      const context = typeof skills?.context === "string" ? skills.context : "";
       if (context) event.metadata = { ...event.metadata, "agent-home.context": context };
     });
 
@@ -56,33 +40,6 @@ export default {
       if (typeof text === "string" && text) event.system.push({ type: "text", text });
     });
 
-    await tool.hook("execute.after", async (event) => {
-      await tkm("tool_done", "tool.execute.after", {
-        hook: "tool.execute.after",
-        input: { sessionID: event.sessionID, tool: event.tool, args: event.input },
-        output: { output: event.result?.content, metadata: event.result?.metadata ??
-          { error: event.status === "error" } },
-      });
-    });
-
-    const kinds = { "session.created": "session_start", "session.idle": "turn_end",
-      "session.deleted": "session_end" };
-    const controller = new AbortController();
-    async function recordSessions() {
-      for await (const entry of event.subscribe({ types: Object.keys(kinds), signal: controller.signal })) {
-        const directory = entry.location?.directory ?? entry.data.location?.directory;
-        if (directory && directory !== cwd) continue;
-        const id = entry.data.sessionID;
-        if (!id) continue;
-        await tkm(kinds[entry.type], entry.type, {
-          hook: "event",
-          event: { type: entry.type, properties: {
-            sessionID: id, info: { id, directory: cwd, time: { created: entry.created } },
-          } },
-        });
-      }
-    }
-    recordSessions().catch(() => {});
-    return () => controller.abort();
+    return () => {};
   },
 };

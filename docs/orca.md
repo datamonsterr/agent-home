@@ -4,7 +4,7 @@ Orca stores runtime state (`profile-state.db`, bot memory, chat transcripts, OAu
 
 ## 1. First-Time Setup
 
-1. Run `./setup.sh --only orca` to extract the pinned Orca AppImage to `~/.local/opt/orca` and link `~/.local/bin/orca-ide`.
+1. Run `./setup.sh --only orca` to install the latest verified Orca AppImage to `~/.local/opt/orca` and link `~/.local/bin/orca-ide`.
 2. Launch Orca once (`orca-ide`) and sign in. Orca writes its own agent status hooks into Claude Code, Codex, OpenCode, and Antigravity.
 3. Create each bot listed under `config/orca/bots/` in Orca (matching its folder name and agent type in `bot.json`), then run:
    ```bash

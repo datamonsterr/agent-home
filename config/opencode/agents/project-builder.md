@@ -28,22 +28,17 @@ Before any setup, confirm with user via `question` tool:
 
 ## Skills reference
 
-Load these skills when relevant:
+Clarify goals and compare design options before building. For roadmaps, prioritize measurable user outcomes and define a success metric for each. Use Superpowers only on explicit request.
 
 | Skill | Use When |
 |-------|----------|
-| `brainstorming` | Before any creative work — exploring user intent, requirements, design decisions |
-| `writing-plans` | Before touching code for multi-step tasks — create implementation plan first |
-| `executing-plans` | Executing written plan in separate session with review checkpoints |
-| `subagent-driven-development` | Executing plan with independent tasks in current session via subagents |
-| `dispatching-parallel-agents` | 2+ independent tasks that can run without shared state |
-| `using-superpowers` | Starting any conversation — establishes how to find and use all skills |
+| `use-so-mcp` | Plan multi-step work, delegate independent tasks in parallel, and review results |
 | `writing-skills` | Creating/editing project-specific skills |
 | `mise-configuration` | Setting up mise.toml with tool versions and env vars |
 | `write-a-skill` | Creating new agent skills for the project |
-| `test-driven-development` | Implementing any feature or bugfix — write tests before implementation code |
-| `systematic-debugging` | Any bug, test failure, or unexpected behavior |
-| `verification-before-completion` | Before claiming work complete — run verification, confirm output |
+| `tdd` | Implementing any feature or bugfix — write tests before implementation code |
+| `diagnosing-bugs` | Any bug, test failure, or unexpected behavior |
+| `verify-and-stop` | Before claiming work complete — run verification, confirm output |
 
 ## Setup Checklist
 

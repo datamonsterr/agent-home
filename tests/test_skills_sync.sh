@@ -41,6 +41,15 @@ sync() {
     "$root/bin/skills-sync" --bank-dir "$bank" --only gpu-cv-research "$@"
 }
 
+# Empty categories keep the vendor source available without installing the skill.
+preview=$(env -i PATH="$fixture/bin:$PATH" HOME="$fixture/home" TMPDIR="$fixture/tmp" \
+  "$root/bin/skills-sync" --bank-dir "$bank" --dry-run)
+[[ $preview == *'/skills/bank/gpu-cv-research'* && $preview != *'/skills/bank/cavecrew'* ]]
+env -i PATH="$fixture/bin:$PATH" HOME="$fixture/home" TMPDIR="$fixture/tmp" \
+  "$root/bin/skills-sync" --bank-dir "$bank" --only cavecrew
+[[ ! -e "$bank" && ! -e "$calls" ]]
+echo "  PASS: skills-sync skips retired vendor skills on full sync and --only"
+
 dry=$(sync --dry-run)
 [[ "$dry" == *'otherskill add '*'/skills/bank/gpu-cv-research'* ]]
 [[ ! -e "$bank" && ! -e "$calls" ]]

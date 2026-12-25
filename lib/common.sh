@@ -278,6 +278,28 @@ merge_json() {
   ok "merged $dest"
 }
 
+# Scope private credentials to the remote operation.
+git_remote() {
+  local token=$1 helper=$2
+  shift 2
+  if [ "$DRY_RUN" = 1 ] || [ -z "$token$helper" ]; then
+    run_install "$@"
+  else
+    # Pass the credential on a private descriptor instead of a command argument.
+    # shellcheck disable=SC2016
+    install_env bash -c '
+      if [ "$1" = gh ]; then
+        export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.https://github.com.helper GIT_CONFIG_VALUE_0=
+        export GIT_CONFIG_KEY_1=credential.https://github.com.helper GIT_CONFIG_VALUE_1="!gh auth git-credential"
+      fi
+      shift
+      IFS= read -r -d "" GH_TOKEN <&3 || exit
+      if [ -n "$GH_TOKEN" ]; then export GH_TOKEN; fi
+      exec 3<&-
+      exec "$@"' _ "$helper" "$@" 3< <(printf '%s\0' "$token")
+  fi
+}
+
 # git_checkout URL DIR REF [GH_TOKEN [gh [quiet-fetch]]]: scope private auth to fetch.
 git_checkout() {
   local url=$1 dir=$2 ref=$3 token=${4:-} helper=${5:-} fetch_output=${6:-}
@@ -307,22 +329,7 @@ git_checkout() {
   local -a fetch=(git -C "$dir" fetch --quiet --no-tags -- origin "$ref")
   (
     if [ "$fetch_output" = quiet-fetch ]; then exec 2>/dev/null; fi
-    if [ "$DRY_RUN" = 1 ] || [ -z "$token$helper" ]; then
-      run_install "${fetch[@]}"
-    else
-      # Pass the credential on a private descriptor instead of a command argument.
-      # shellcheck disable=SC2016
-      install_env bash -c '
-        if [ "$1" = gh ]; then
-          export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.https://github.com.helper GIT_CONFIG_VALUE_0=
-          export GIT_CONFIG_KEY_1=credential.https://github.com.helper GIT_CONFIG_VALUE_1="!gh auth git-credential"
-        fi
-        shift
-        IFS= read -r -d "" GH_TOKEN <&3 || exit
-        if [ -n "$GH_TOKEN" ]; then export GH_TOKEN; fi
-        exec 3<&-
-        exec "$@"' _ "$helper" "${fetch[@]}" 3< <(printf '%s\0' "$token")
-    fi
+    git_remote "$token" "$helper" "${fetch[@]}"
   ) || return
   run_install git -C "$dir" checkout --quiet --detach FETCH_HEAD
 }
@@ -330,15 +337,72 @@ git_checkout() {
 # tool_field NAME FIELD: read a field of manifest/tools.json.
 tool_field() { jq -r --arg n "$1" --arg f "$2" '.tools[] | select(.name==$n) | .[$f] // empty' "$AH_ROOT/manifest/tools.json"; }
 
-# at_pinned_version NAME: return 0 when a real setup finds the pinned version.
+# Emit the concrete version, followed by release metadata for verified downloads.
+resolve_version() {
+  local name=$1 pin version repo tag=v release='' arch url cmd
+  pin=$(tool_field "$name" version) || return
+  if [ "$DRY_RUN" = 1 ]; then printf '%s\n' "$pin"; return; fi
+  case "$name" in
+    so|tokimi|otherskill)
+      version=$pin
+      if [ "$pin" = latest ]; then
+        version=$(GIT_TERMINAL_PROMPT=0 git_remote "${3:-}" "${4:-}" git ls-remote -- "$2" HEAD 2>/dev/null) || return
+        version=${version%%[[:space:]]*}
+      fi
+      [[ "$version" =~ ^[[:xdigit:]]{40}$ ]] || return 1
+      printf '%s\n' "${version,,}"
+      return ;;
+    agy)
+      [ "$(linux_libc)" = gnu ] || { warn 'agy requires glibc'; return 1; }
+      case "$(uname -m)" in
+        x86_64|amd64) arch=amd64 ;;
+        aarch64|arm64) arch=arm64 ;;
+        *) return 1 ;;
+      esac
+      url="https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_$arch.json"
+      release=$(install_env curl -fsS "$url") || return
+      version=$(jq -er '.version' <<<"$release") || return ;;
+    orca-ide|gitleaks|uv)
+      case "$name" in
+        orca-ide) repo=stablyai/orca ;;
+        gitleaks) repo=gitleaks/gitleaks ;;
+        uv) repo=astral-sh/uv; tag='' ;;
+      esac
+      url="https://api.github.com/repos/$repo/releases"
+      if [ "$pin" = latest ]; then url+=/latest; else url+="/tags/$tag$pin"; fi
+      if [ -n "${GH_TOKEN:-}" ]; then
+        release=$(install_env curl -fsS -H @- "$url" <<<"Authorization: Bearer $GH_TOKEN") || return
+      else
+        release=$(install_env curl -fsS "$url") || return
+      fi
+      version=$(jq -er '.tag_name' <<<"$release") || return
+      version=${version#"$tag"} ;;
+    *)
+      version=$pin
+      if [ "$pin" = latest ]; then
+        cmd=$(tool_field "$name" install) || return
+        version=$(install_env npm view "${cmd##* }" version) || return
+      fi ;;
+  esac
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+  [ "$pin" = latest ] || [ "$version" = "$pin" ] || return 1
+  printf '%s\n%s\n' "$version" "$release"
+}
+
+download_github() {
+  local release=$1 asset=$2 dest=$3 digest url
+  digest=$(jq -er --arg asset "$asset" '.assets[] | select(.name == $asset) | .digest' <<<"$release") || return
+  [[ "$digest" =~ ^sha256:[[:xdigit:]]{64}$ ]] || return 1
+  url=$(jq -er --arg asset "$asset" '.assets[] | select(.name == $asset) | .browser_download_url' <<<"$release") || return
+  [[ "$url" == https://* ]] || return 1
+  download_verified "$url" "$dest" "${digest#sha256:}"
+}
+
 at_pinned_version() {
-  [ "$DRY_RUN" != 1 ] || return 1
-  local name=$1 pin cmd out
-  pin=$(tool_field "$name" version); cmd=$(tool_field "$name" check)
-  [ -n "$cmd" ] && [ -n "$pin" ] || return 1
-  out=$(install_env bash -c "$cmd" 2>/dev/null | head -1) || return 1
-  case "$out" in *"$pin"*) ok "$name $pin already installed"; return 0 ;; esac
-  return 1
+  local current=$1 pin=$2 version=$3
+  [[ "$current" =~ [0-9]+\.[0-9]+\.[0-9]+ ]] || return 1
+  current=${BASH_REMATCH[0]}
+  [ "$current" = "$version" ] || { [ "$pin" = latest ] && printf '%s\n' "$version" "$current" | sort -VC; }
 }
 
 is_arch() { [ -f /etc/arch-release ]; }
@@ -357,7 +421,7 @@ linux_libc() {
 # install_tool NAME: install a manifest tool unless already at its pin
 # (or, for unpinned tools, present at all). Prefers the `arch` command on Arch.
 install_tool() {
-  local name=$1 pin check cmd current='' present=0
+  local name=$1 pin check cmd version='' release='' current='' present=0
   pin=$(tool_field "$name" version); check=$(tool_field "$name" check)
   if [ "$DRY_RUN" = 1 ]; then
     if [ -n "$check" ] && have "${check%% *}"; then
@@ -368,27 +432,52 @@ install_tool() {
     fi
   elif [ -n "$check" ] && current=$(install_env bash -c "$check" 2>/dev/null); then
     present=1
-    current=${current%%$'\n'*}
-    if [ -z "$pin" ] || [[ "$current" == *"$pin"* ]]; then ok "$name ${pin:+$pin }already installed"; return 0; fi
+    if [ -z "$pin" ]; then ok "$name already installed"; return 0; fi
+    if [ "$pin" = latest ] && [[ ! "$current" =~ [0-9]+\.[0-9]+\.[0-9]+ ]]; then
+      warn "cannot determine installed $name version; keeping it"
+      return 0
+    fi
+  fi
+  if [ -n "$pin" ]; then
+    if ! release=$(resolve_version "$name"); then
+      if [ "$present" = 1 ]; then warn "cannot resolve $name $pin; keeping installed version"; return 0; fi
+      die "cannot resolve $name $pin"
+    fi
+    version=${release%%$'\n'*}
+    release=${release#*$'\n'}
+    if [ "$present" = 1 ] && at_pinned_version "$current" "$pin" "$version"; then
+      ok "$name already installed"; return 0
+    fi
   fi
   cmd=$(tool_field "$name" install)
-  if is_arch && [ -n "$(tool_field "$name" arch)" ]; then cmd=$(tool_field "$name" arch); fi
+  if [ -z "$pin" ] && is_arch && [ -n "$(tool_field "$name" arch)" ]; then cmd=$(tool_field "$name" arch); fi
+  if [[ "$cmd" == npm\ install\ * && -n "$version" ]]; then cmd+="@$version"; fi
   local -a command=(run_sh "$cmd")
   if [ "$cmd" = builtin ]; then
     local installer="install_${name//-/_}"
     declare -F "$installer" >/dev/null || die "install_tool: $name is installed by its component"
-    command=("$installer")
+    if [ -n "$version" ] && [ "$DRY_RUN" = 1 ]; then log "would install $name ($version)"; return 0; fi
+    command=("$installer" "$version" "$release")
   fi
   if [[ "$cmd" == sudo\ * ]] && [ "${ALLOW_SYSTEM_PACKAGES:-0}" != 1 ]; then
     [ "$DRY_RUN" = 1 ] || die "install $name manually or rerun with --allow-system-packages"
     warn "installing $name requires --allow-system-packages"
   fi
-  log "install $name ${pin:+($pin)}"
+  log "install $name ${version:+($version)}"
   if ! "${command[@]}"; then
     if [ "$present" = 1 ]; then
-      warn "$(redact "$name upgrade to ${pin:-pin} failed; keeping ${current:-installed version}")"
+      warn "$(redact "$name upgrade to ${version:-pin} failed; keeping ${current:-installed version}")"
     else
-      die "failed to install $name${pin:+ ($pin)}"
+      die "failed to install $name${version:+ ($version)}"
+    fi
+  elif [ "$DRY_RUN" != 1 ] && [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && [ -n "$check" ]; then
+    hash -r
+    current=$(install_env bash -c "$check" 2>/dev/null) || :
+    if ! at_pinned_version "$current" "$pin" "$version"; then
+      local path
+      # shellcheck disable=SC2016
+      path=$(install_env bash -c 'command -v "$1"' _ "${check%% *}") || path=unknown
+      warn "$name: ${current:-unknown} at $path hides the new copy in $AH_BIN_DIR; update or remove it"
     fi
   fi
 }

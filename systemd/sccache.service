@@ -1,0 +1,18 @@
+[Unit]
+Description=sccache cache gateway (client-side mode: rustc runs in each heavy job, not here)
+
+[Service]
+Environment=SCCACHE_DIR=%h/.cache/sccache
+Environment=SCCACHE_CACHE_SIZE=20G
+Environment=SCCACHE_IDLE_TIMEOUT=0
+# SCCACHE_START_SERVER keeps the server in the foreground; --start-server would fork and exit.
+Environment=SCCACHE_START_SERVER=1
+Environment=SCCACHE_NO_DAEMON=1
+Environment=SCCACHE_CLIENT_SIDE=1
+ExecStart=%h/.local/share/mise/shims/sccache
+Restart=always
+RestartSec=20
+MemoryMax=1G
+
+[Install]
+WantedBy=default.target

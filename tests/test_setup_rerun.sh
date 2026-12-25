@@ -7,8 +7,10 @@ trap 'rm -rf "$sandbox"' EXIT
 export HOME=$sandbox/home
 export XDG_CONFIG_HOME=$HOME/.config XDG_DATA_HOME=$HOME/.local/share
 export AH_SRC_DIR=$HOME/dev AH_BIN_DIR=$HOME/.local/bin
-export MUTATIONS=$sandbox/mutations MANIFEST=$root/manifest/tools.json
+export MUTATIONS=$sandbox/mutations
 export TMPDIR=$sandbox/tmp
+so_rev=$(printf '%040d' 1)
+os_rev=$(printf '%040d' 2)
 unset CODEX_HOME OTHERSKILL_CONFIG OTHERSKILL_BANK_PATH TOKIMI_REPO TOKIMI_REF ORCA_AUTOMATIONS_FILE
 unset CONTEXT7_API_KEY OPENROUTER_API_KEY TYPESAFE_API_KEY CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN
 repo=$sandbox/repo
@@ -25,6 +27,14 @@ MANIFEST=$AH_ROOT/manifest/tools.json
 case "$name" in
   curl|sudo|npm|pnpm|cargo) echo "unexpected installer/network attempt: $name" >&2; exit 1 ;;
   git)
+    if [ "$1" = ls-remote ]; then
+      case "$3" in
+        */so.git) printf '%040d\tHEAD\n' 1 ;;
+        */other-skill.git) printf '%040d\tHEAD\n' 2 ;;
+        *) exit 1 ;;
+      esac
+      exit 0
+    fi
     test "$1" = -C
     case "${2##*/}" in other-skill) tool=otherskill ;; *) tool=${2##*/} ;; esac
     case "$3" in
@@ -33,9 +43,12 @@ case "$name" in
         else jq -er --arg t "$tool" '.tools[]|select(.name==$t)|.repo' "$MANIFEST" | sed 's/\.git$//;s/$/.git/'; fi
         ;;
       rev-parse)
-        if [ "$tool" = tokimi ]; then printf '%s\n' 0123456789abcdef0123456789abcdef01234567
-        else jq -er --arg t "$tool" '.tools[]|select(.name==$t)|.version' "$MANIFEST"; fi
-        ;;
+        case "$tool" in
+          tokimi) echo 0123456789abcdef0123456789abcdef01234567 ;;
+          so) printf '%040d\n' 1 ;;
+          otherskill) printf '%040d\n' 2 ;;
+          *) exit 1 ;;
+        esac ;;
       status|fetch|checkout) ;;
       *) exit 1 ;;
     esac ;;
@@ -69,18 +82,6 @@ case "$name" in
       ln -sf /usr/bin/true "$XDG_DATA_HOME/otherskill/bin/otherskill"
     fi
     ;;
-  tkm)
-    case "$1" in
-      --version) echo 'tkm 0.1.8' ;;
-      init)
-        printf 'tkm init\n' >>"$MUTATIONS"
-        mkdir -p "$XDG_CONFIG_HOME/opencode/plugins" "$XDG_CONFIG_HOME/systemd/user" "$HOME/.codex/skills/tokenimum"
-        touch "$XDG_CONFIG_HOME/opencode/plugins/tokenimum.ts" "$XDG_CONFIG_HOME/systemd/user/tkmd.service"
-        printf 'tokenimum\n' >"$HOME/.codex/skills/tokenimum/SKILL.md"
-        ;;
-      status) echo 'Daemon: running' ;;
-      *) exit 1 ;;
-    esac ;;
   so)
     case "$1" in
       install)
@@ -118,7 +119,7 @@ case "$name" in
 esac
 STUB
 chmod +x "$sandbox/stubs/dispatch"
-for tool in git curl sudo npm pnpm cargo node bun tkm systemctl orca-ide claude; do
+for tool in git curl sudo npm pnpm cargo node bun systemctl orca-ide claude; do
   ln -s dispatch "$sandbox/stubs/$tool"
 done
 mkdir -p "$AH_SRC_DIR/so/.git" "$AH_SRC_DIR/so/integrations/orca/skills/so-orca" \
@@ -128,6 +129,9 @@ printf 'fixture\n' >"$AH_SRC_DIR/so/integrations/orca/skills/so-orca/SKILL.md"
 printf 'fixture\n' >"$AH_SRC_DIR/tokimi/.agents/rules/tokimi.md"
 printf '// fixture\n' >"$AH_SRC_DIR/tokimi/hooks/tokimi-run.js"
 cp "$sandbox/stubs/dispatch" "$AH_BIN_DIR/so"
+mkdir -p "$XDG_DATA_HOME/agent-home"
+workflow_hash=$(sha256sum <"$repo/config/so/workflow.patch")
+printf '%s-%s\n' "$so_rev" "${workflow_hash%% *}" >"$XDG_DATA_HOME/agent-home/so-build"
 touch -d '1 minute ago' "$AH_SRC_DIR/so/.git/HEAD"
 
 "$repo/setup.sh" --only tokimi,orca-bots >"$sandbox/optional.log" 2>&1
@@ -142,11 +146,15 @@ cat >"$ORCA_AUTOMATIONS_FILE" <<'JSON'
 JSON
 
 bootstrap() {
-  "$repo/setup.sh" --only configs,so,tokenimum,tokimi,otherskill,mcp,orca-bots,services >"$1" 2>&1 ||
+  "$repo/setup.sh" --only configs,so,tokimi,otherskill,mcp,orca-bots,services >"$1" 2>&1 ||
     { cat "$1" >&2; return 1; }
 }
 
 bootstrap "$sandbox/keyless.log"
+accounts_dir=$XDG_CONFIG_HOME/so/accounts
+mkdir -p "$accounts_dir"
+test -z "$(ls -A "$accounts_dir")"
+printf 'name = "personal"\n' >"$accounts_dir/personal.toml"
 grep -q 'CONTEXT7_API_KEY unset' "$sandbox/keyless.log"
 test ! -e "$HOME/.claude.json"
 test ! -e "$HOME/.gemini/config/mcp_config.json"
@@ -166,6 +174,8 @@ CLOUDFLARE_ACCOUNT_ID=$fixture_account
 CLOUDFLARE_API_TOKEN=fixture-cloud
 KEYS
 bootstrap "$sandbox/keyed.log"
+test "$(ls -A "$accounts_dir")" = personal.toml
+grep -Fxq 'name = "personal"' "$accounts_dir/personal.toml"
 grep -Fx 'restarted so.service' "$MUTATIONS" >/dev/null
 grep -vE '^(restarted|enabled so\.service)' "$MUTATIONS" >"$sandbox/current-mutations"
 grep -vE '^(restarted|enabled so\.service)' "$sandbox/first-mutations" >"$sandbox/prior-mutations"
@@ -205,20 +215,37 @@ up_home=$sandbox/upgrade-home
 up_stubs=$sandbox/upgrade-stubs
 up_sysbin=$sandbox/upgrade-sysbin
 mkdir -p "$up_home/.local/bin" "$up_home/.local/opt" "$up_stubs" "$up_sysbin"
-for cmd in awk basename bash cat chmod cmp cp cut date dirname env envsubst find grep head install jq ln mkdir mktemp mv readlink rm rmdir sed sh sort stat tail tee test touch tr uname wc; do
+for cmd in awk basename bash cat chmod cmp cp cut date dirname env envsubst find grep head install jq ln mkdir mktemp mv readlink rm rmdir sed sh sha256sum sort stat tail tee test touch tr uname wc; do
   if p=$(command -v "$cmd" 2>/dev/null); then ln -sf "$p" "$up_sysbin/$cmd"; fi
 done
-claude_pin=$(jq -er '.tools[]|select(.name=="claude")|.version' "$MANIFEST")
-codex_pin=$(jq -er '.tools[]|select(.name=="codex")|.version' "$MANIFEST")
-agy_pin=$(jq -er '.tools[]|select(.name=="agy")|.version' "$MANIFEST")
-opencode_pin=$(jq -er '.tools[]|select(.name=="opencode")|.version' "$MANIFEST")
-cat >"$up_stubs/curl" <<'STUB'
+claude_pin=2.1.999
+codex_pin=0.199.0
+agy_pin=1.9.9
+opencode_pin=2.9.9
+agy_sha512=$(printf '%.0sa' {1..128})
+cat >"$up_stubs/curl" <<STUB
 #!/usr/bin/env bash
+set -euo pipefail
+case "\${!#}" in
+  */manifests/linux_amd64.json|*/manifests/linux_arm64.json)
+    echo '{"version":"$agy_pin","url":"https://example.invalid/agy.tar.gz","sha512":"$agy_sha512"}'
+    exit 0 ;;
+esac
 echo 'curl: simulated network failure' >&2
 exit 22
 STUB
-cat >"$up_stubs/npm" <<'STUB'
+cat >"$up_stubs/npm" <<STUB
 #!/usr/bin/env bash
+set -euo pipefail
+if [ "\${1:-}" = view ] && [ "\${3:-}" = version ]; then
+  case "\$2" in
+    @anthropic-ai/claude-code) echo '$claude_pin' ;;
+    @openai/codex) echo '$codex_pin' ;;
+    @opencode/cli) echo '$opencode_pin' ;;
+    *) echo "unexpected npm view package: \$2" >&2; exit 1 ;;
+  esac
+  exit 0
+fi
 echo 'npm error code EEXIST' >&2
 exit 1
 STUB
@@ -274,7 +301,6 @@ grep -Fq "error: failed to install claude ($claude_pin)" "$sandbox/absent-claude
 so_home=$sandbox/so-target-home
 so_stubs=$sandbox/so-target-stubs
 so_target=$sandbox/custom-cargo-target
-so_rev=$(jq -er '.tools[]|select(.name=="so")|.version' "$MANIFEST")
 mkdir -p "$so_home/.local/bin" "$so_home/dev/so/.git" "$so_home/dev/so/integrations/orca/skills/so-orca" "$so_stubs"
 printf 'fixture\n' >"$so_home/dev/so/.git/HEAD"
 printf '[package]\nname = "so"\nversion = "0.1.0"\n' >"$so_home/dev/so/Cargo.toml"
@@ -282,10 +308,11 @@ printf 'fixture\n' >"$so_home/dev/so/integrations/orca/skills/so-orca/SKILL.md"
 cat >"$so_stubs/git" <<STUB
 #!/usr/bin/env bash
 set -euo pipefail
+if [ "\$1" = ls-remote ]; then printf '%s\tHEAD\n' '$so_rev'; exit; fi
 test "\$1" = -C
 case "\$3" in
   config) printf '%s\\n' 'https://github.com/datamonsterr/so.git' ;;
-  status) ;;
+  status|apply) ;;
   rev-parse) echo '$so_rev' ;;
   *) exit 1 ;;
 esac
@@ -350,12 +377,12 @@ test ! -e "$so_home/dev/so/target"
 # (in template order) plus old extra ids after `setup.sh --only otherskill`.
 os_home=$sandbox/os-cats-home
 os_stubs=$sandbox/os-cats-stubs
-os_rev=$(jq -er '.tools[]|select(.name=="otherskill")|.version' "$MANIFEST")
 mkdir -p "$os_home/.config/otherskill" "$os_home/.local/share" "$os_home/dev/other-skill/.git" "$os_stubs"
 printf 'fixture\n' >"$os_home/dev/other-skill/.git/HEAD"
 cat >"$os_stubs/git" <<STUB
 #!/usr/bin/env bash
 set -euo pipefail
+if [ "\$1" = ls-remote ]; then printf '%s\tHEAD\n' '$os_rev'; exit; fi
 test "\$1" = -C
 case "\$3" in
   config) printf '%s\\n' 'https://github.com/datamonsterr/other-skill.git' ;;

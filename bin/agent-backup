@@ -57,13 +57,11 @@ if [ "${BACKUP_INCLUDE_AGENT_STATE:-0}" = 1 ]; then
     "$HOME/.codex" \
     "$HOME/.gemini" \
     "$config_home/so" \
-    "$config_home/tokenimum" \
     "$config_home/otherskill" \
     "$config_home/opencode" \
     "$config_home/orca" \
     "$data_home/otherskill" \
     "$data_home/opencode" \
-    "$data_home/tokenimum" \
     "$HOME/.orca" \
     "$HOME/.agents"; do
     [ -e "$p" ] && agent_paths+=("$p")

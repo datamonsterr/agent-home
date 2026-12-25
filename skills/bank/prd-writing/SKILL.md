@@ -61,7 +61,7 @@ Owner's style: vertical **columns** per actor/system with a light-orange header 
 
 1. **Requirements first.** Jobs, stories, open questions live in the RQM (`rqm-sheet`). Section 5 and Open questions copy it, same codes; RQM wins over older solution docs.
 2. **Pick the variant** (Feature / AI-agent / Product PRD) from `references/sections.md`; drop sections that do not apply.
-3. **Grill before writing** gaps the RQM cannot answer (`grill-with-docs`, `pre-mortem`, `prioritization-frameworks`).
+3. **Grill before writing** gaps the RQM cannot answer (`grilling` with `domain-modeling`, `pre-mortem`, `prioritization-frameworks`).
 4. **Write a generator** (`<PRD>_gen.mjs`) that reads the RQM with exceljs and writes the spec JSON, so tables keep RQM text and codes. Delete every `guide` block.
 5. **Diagrams**: write `diagrams/diagrams.json`, render, Read every PNG, fix until no WARN.
 6. **Build, then check** with `docx_check.mjs` until PASS; inspect with `docx_outline.py`.

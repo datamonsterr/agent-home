@@ -73,10 +73,19 @@ main() {
   local copilot_home=${COPILOT_HOME:-${TOKIMI_HOME:-$HOME}/.copilot}
   local opencode=${OPENCODE_CONFIG_DIR:-$XDG_CONFIG_HOME/opencode}
   if [ -z "$url" ]; then log 'TOKIMI_REPO unset; skipping optional tokimi integration'; return 0; fi
-  if [ -z "$rev" ]; then rev=$(tool_field tokimi version); fi
-  if [[ ! "$rev" =~ ^[0-9a-fA-F]{40}$ ]]; then die 'TOKIMI_REF must be a pinned 40-character commit SHA'; fi
-  if [ "$DRY_RUN" = 1 ]; then log 'would check out the configured Tokimi source and update eligible harnesses'; return 0; fi
   case "$url" in https://github.com/*) token=${GH_TOKEN:-} ;; esac
+  if [ -n "$rev" ]; then
+    if [[ ! "$rev" =~ ^[0-9a-fA-F]{40}$ ]]; then die 'TOKIMI_REF must be a pinned 40-character commit SHA'; fi
+  elif ! rev=$(GIT_TERMINAL_PROMPT=0 resolve_version tokimi "$url" "$token"); then
+    if [[ "$url" != https://github.com/* ]] || ! have gh ||
+      ! rev=$(GIT_TERMINAL_PROMPT=0 resolve_version tokimi "$url" "$token" gh); then
+      [ -f "$dir/bin/install.js" ] || die 'could not resolve Tokimi version and Tokimi is not installed'
+      warn 'could not resolve Tokimi version; keeping installed integration'
+      return 0
+    fi
+  fi
+  if [ "$DRY_RUN" = 1 ]; then log 'would check out the configured Tokimi source and update eligible harnesses'; return 0; fi
+  if [[ ! "$rev" =~ ^[0-9a-fA-F]{40}$ ]]; then die 'Tokimi version must resolve to a 40-character commit SHA'; fi
   if ! GIT_TERMINAL_PROMPT=0 git_checkout "$url" "$dir" "$rev" "$token" '' quiet-fetch; then
     if [[ "$url" != https://github.com/* ]] || ! have gh ||
       ! GIT_TERMINAL_PROMPT=0 git_checkout "$url" "$dir" "$rev" "$token" gh quiet-fetch; then

@@ -1,8 +1,8 @@
 architect
 architecture-decision-records
-dispatching-parallel-agents
+domain-modeling
 gpu-cv-research
-grill-with-docs
+grilling
 mvp-techstack
 orca-artifacts
 orca-cli
@@ -10,9 +10,7 @@ orchestration
 pre-mortem
 return-files
 so-orca
-subagent-driven-development
 to-spec
 to-tickets
 use-so-mcp
-verification-before-completion
-writing-plans
+verify-and-stop

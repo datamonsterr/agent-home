@@ -1,6 +1,6 @@
 ---
 name: generate-report
-description: Generate a complete HTML report from a target project. Runs grill-with-docs analysis, collects markdown content, renders diagrams and charts, assembles HTML report, and validates output.
+description: Generate a complete HTML report from a target project. Analyzes requirements, collects markdown content, renders diagrams and charts, assembles HTML report, and validates output.
 category: report
 ---
 
@@ -16,8 +16,8 @@ Generate a professional HTML report for a given project or codebase.
 
 ## Pipeline
 
-### Phase 1: Analysis (grill-with-docs)
-1. Load the `grill-with-docs` skill
+### Phase 1: Analysis
+1. Load `grilling` and `domain-modeling`
 2. Analyze the target project's codebase and requirements
 3. Produce domain model refinement and terminology decisions
 4. Write analysis to `output/analysis.md`
@@ -30,7 +30,7 @@ Generate a professional HTML report for a given project or codebase.
 | Content Type | Writer | Output |
 |-------------|--------|--------|
 | **SRS** (Software Requirements Specification) | `srs-writer` subagent + `writing-srs` skill | Use case specs with flow tables, UC diagram, sequence diagrams |
-| **Architecture** (High-Level Architecture Design) | direct + `grill-with-docs` | Architecture diagrams, component design |
+| **Architecture** (High-Level Architecture Design) | direct + `grilling` + `domain-modeling` | Architecture diagrams, component design |
 | **Design** (System Design Document) | direct | System design, data flow, class diagrams |
 | **API** (API Documentation) | direct | Endpoint docs, request/response schemas |
 
@@ -90,7 +90,7 @@ When generating a report, ask the user:
 
 ```
 output/
-  analysis.md              # grill-with-docs analysis
+  analysis.md              # Domain analysis
   content.md               # Approved markdown content
   diagrams/                # Generated diagram images
     flow-diagram.svg

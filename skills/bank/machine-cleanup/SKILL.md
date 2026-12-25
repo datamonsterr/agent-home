@@ -1,6 +1,6 @@
 ---
 name: machine-cleanup
-description: Free disk space and clean up a Linux coding-agent workstation. Covers stale Claude session scratchpads, cargo build output, node_modules, merged git worktrees under ~/dev/*/.claude/worktrees, Docker images/cache/volumes, uv/pnpm caches, and resetting local Docker Postgres dev databases. Use this whenever the user says the disk is full or at some percentage, asks to free space, clean the system, remove redundant/leftover/old stuff, prune worktrees, clean docker, cargo clean, or "clean my db", even if they don't name a specific location.
+description: "Recover disk space on Linux or WSL, audit build outputs and idle worktrees, and diagnose a full Windows host drive. Check authorization before cleanup."
 ---
 
 # Machine cleanup (multi-agent workstation)
@@ -17,18 +17,29 @@ This workstation runs many parallel agent sessions (Claude Code, Codex, SO worke
   `docker run --rm -v "<worktree>:/w" alpine:3.20 rm -rf /w/node_modules && docker rmi alpine:3.20`
 - Keep running application Docker stacks and named data volumes (`*_postgres_data`, `*_storage_data`, `*_pgdata`, etc.). Regenerable build-cache volumes (e.g. Gradle/SDK caches) can be removed when unused and the user wants space.
 
-## Workflow
+## Low disk space and WSL
 
-1. **Measure first.** Run `scripts/report.sh`. It is read-only: disk usage, biggest dirs, Docker usage, local `target/` and `node_modules` dirs, scratchpad totals.
-2. **Classify candidates.** Run `scripts/audit.sh`. It is read-only and writes TSV lists to the directory you pass (use the session scratchpad):
-   - `scratch.tsv` — `idle_hours  kb  path` per session scratchpad. "Done" = transcript idle > 24h (or missing). Never include the current session.
-   - `worktrees.tsv` — `repo  merged  dirty_files  busy  size  path  branch`. `merged=y` when the branch has no commits outside the base (`git rev-list --count base..branch == 0`) or every commit is already upstream (`git cherry` shows no `+`). `busy=y` when any process has its cwd inside.
-3. **Pick a tier and confirm.** Show the user what you plan to delete with sizes, grouped:
+Check `df -h /` and, on WSL, `df -h /mnt/c`. Follow the full audit workflow below. Review candidates and authorization before cleaning. Protect active, dirty, unmerged and pending-review work, repository metadata, credentials and agent state. For critical space pressure, review the shorter idle windows in low-space mode before using them. Recheck free space after cleanup.
+
+WSL guest space and host space differ. Deleting guest files may leave the host VHDX unchanged. Do not compact a mounted disk. See [disk recovery and automation](disk-recovery.md) for host checks and maintenance options.
+
+## Audit before manual cleanup
+
+1. Check free space with `df -h /`. Run `disk-clean audit --all --json` and wait for completion. Check `roots`, `complete` and `errors`. Report missing coverage and investigate relevant gaps before deleting anything. The default full scope covers home, /tmp and configured cache locations. `DISK_CLEAN_ROOTS` overrides it. Check other storage such as Docker separately when relevant.
+2. Present all four groups up front with sizes and the largest paths. Only `reclaimable_bytes` estimates safe savings. Deferred items need a fresh activity check. Approval items require explicit user scope. Leave protected items alone. Use `disk-clean audit --all --cached --json` only for follow-up questions and disclose the snapshot time. A cached verdict never authorizes deletion.
+3. Preview the exact cleanup flags with `disk-clean clean --dry-run`. Its selection is independent of the audit and can include scratchpads, worktrees and branch deletion. Skip bulk cleanup if any item exceeds the request. Immediately before each removal recheck paths, permissions, running and queued agents, open files, Cargo locks, Git status including ignored files, pending review and merge evidence. Preserve credentials, databases, transcripts, branches and resume state.
+4. Repeat the fresh full audit and `df -h /` after cleanup. Report measured free-space change and remaining candidates by group. Explain any races or coverage errors.
+
+## Fallback and removal rules
+
+If the audit command is unavailable, run both `scripts/report.sh` and `scripts/audit.sh <private-output-dir>` through completion. Check their scope and supplement missing categories. Missing transcripts or an idle timestamp alone cannot prove a session is finished.
+
+1. **Pick a tier and confirm.** Show the user what you plan to delete with sizes, grouped:
    - *Safe, regenerable* (do without further asking once the user asked to free space): Docker build cache (`docker builder prune -af`), unused images (`docker image prune -af`), anonymous dangling volumes (`docker volume ls -qf dangling=true -f label=com.docker.volume.anonymous`), `uv cache prune`, `pnpm store prune`, local `target/` dirs inside worktrees, `node_modules` inside worktrees.
    - *Needs the user's explicit OK* (state it in one line, then act if they already said so): other sessions' scratchpads, removing worktrees, named Docker volumes, stopped containers, `cargo clean` of the shared target dir, `uv cache clean`.
    - *Never*: worktrees with `dirty_files > 0`, worktrees with `merged=n`, worktrees with `busy=y` (an open agent session lives there; removing it breaks that session), named data volumes listed above, anything under `~/.claude/projects` (transcripts), secrets, `~/dotfiles`.
-4. **Delete.** Use `git -C <repo> worktree remove <path>` (not `rm -rf`) so git metadata stays consistent, then `git worktree prune -v` per repo to drop entries whose folders are gone. Keep branches. For scratchpads, delete the session dir only after a final check that its transcript is still idle.
-5. **Report.** `df -h /` before and after, what was removed per group with sizes, what was kept and why (counts per reason), and what the user must do to rebuild (`pnpm install` in a worktree, `cargo build`, etc.).
+2. **Delete.** Use `git -C <repo> worktree remove <path>` (not `rm -rf`) so git metadata stays consistent, then `git worktree prune -v` per repo to drop entries whose folders are gone. Keep branches. For finished sessions remove only the authorized scratchpad after rechecking transcript activity and nested repositories. Keep task and resume files.
+3. **Report.** `df -h /` before and after, what was removed per group with sizes, what was kept and why (counts per reason), and what the user must do to rebuild (`pnpm install` in a worktree, `cargo build`, etc.).
 
 Auto mode may refuse a bulk delete of other sessions' scratchpads ("Shared Scratch Sweep"). If so, do not try to work around it — finish the rest and give the user the exact `! rm -rf -- <path>` command for the big ones.
 

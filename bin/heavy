@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# heavy: run a heavy build/test command under a machine-wide slot limit and a resource cap.
+#
+#   heavy <command...>
+#
+# - At most HEAVY_SLOTS heavy commands run at once (flock slot files in
+#   ${XDG_RUNTIME_DIR:-~/.cache}/heavy). Waiters name the holders once, then wait up to
+#   HEAVY_WAIT seconds.
+# - The command runs in a transient systemd user scope with MemoryHigh/MemoryMax/CPUQuota
+#   (systemd.resource-control(5)). Without a usable `systemd-run --user`, it runs under
+#   nice/ionice only and is tracked by an environment tag instead of a cgroup.
+# - RUNNER_UP_CORES, CARGO_BUILD_JOBS and MAKEFLAGS=-jN are set from the CPU quota. Node reads
+#   the scope's memory.max through process.constrainedMemory().
+# - When the command exits or heavy is interrupted, everything left in the scope is killed.
+# - heavy inside heavy just execs the command (HEAVY_ACTIVE).
+#
+# Config: ~/.config/heavy/env (optional shell assignments), or the environment:
+#   HEAVY_DIR              lock directory (default ${XDG_RUNTIME_DIR:-~/.cache}/heavy)
+#   HEAVY_SLOTS=2          concurrent heavy commands
+#   HEAVY_WAIT=1800        seconds to wait for a slot
+#   HEAVY_CPU_QUOTA=400    CPU quota in percent of one core (400 = 4 cores)
+#   HEAVY_MEM_PCT=35       MemoryMax as a percentage of installed RAM
+#   HEAVY_MEM_HIGH_PCT=90  MemoryHigh as a percentage of MemoryMax
+#   HEAVY_MEMORY_MAX / HEAVY_MEMORY_HIGH  explicit sizes (bytes, or K/M/G/T suffix), win over the percentages
+#   HEAVY_SWAP_MAX=0       MemorySwapMax (set to "" to leave swap unlimited)
+set -u
+
+if [ "$#" -eq 0 ] || [ "$1" = -h ] || [ "$1" = --help ]; then
+  echo 'usage: heavy <command...>' >&2
+  [ "$#" -eq 0 ] && exit 2
+  exit 0
+fi
+
+# Nested call: the outer heavy already holds a slot and a scope.
+if [ -n "${HEAVY_ACTIVE:-}" ]; then exec "$@"; fi
+
+# shellcheck disable=SC1091
+[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/heavy/env" ] && . "${XDG_CONFIG_HOME:-$HOME/.config}/heavy/env"
+# Job class: mobile (swift/gradle/xcodebuild; at most one at a time), check (scripts/check),
+# build (everything else). Each class gets its own memory cap and time limit.
+case " $* " in
+  *[\ /]swift\ *|*[\ /]swiftc\ *|*[\ /]xcodebuild\ *|*[\ /]gradlew\ *|*[\ /]gradle\ *) class=mobile; d_mem=45; d_time=1200 ;;
+  *scripts/check*) class=check; d_mem=40; d_time=3600 ;;
+  *) class=build; d_mem=35; d_time=2400 ;;
+esac
+HEAVY_SLOTS=${HEAVY_SLOTS:-2}
+HEAVY_WAIT=${HEAVY_WAIT:-1800}
+HEAVY_TIMEOUT=${HEAVY_TIMEOUT:-$d_time}
+HEAVY_CPU_QUOTA=${HEAVY_CPU_QUOTA:-400}
+HEAVY_MEM_PCT=${HEAVY_MEM_PCT:-$d_mem}
+# MemoryHigh below MemoryMax throttles a job that needs more (swap is off for scopes): it then
+# crawls for an hour instead of failing. Default: no throttle band, fail at MemoryMax.
+HEAVY_MEM_HIGH_PCT=${HEAVY_MEM_HIGH_PCT:-100}
+HEAVY_SWAP_MAX=${HEAVY_SWAP_MAX-0}
+
+die() { echo "heavy: $*" >&2; exit 125; }
+for v in HEAVY_SLOTS HEAVY_WAIT HEAVY_TIMEOUT HEAVY_CPU_QUOTA HEAVY_MEM_PCT HEAVY_MEM_HIGH_PCT; do
+  [[ "${!v}" =~ ^[0-9]+$ ]] || die "$v must be a whole number, got '${!v}'"
+done
+# Hard caps: a waiter or a hung job must not hold the machine for hours.
+[ "$HEAVY_WAIT" -le 1800 ] || HEAVY_WAIT=1800
+[ "$HEAVY_TIMEOUT" -le 7200 ] || HEAVY_TIMEOUT=7200
+[ "$HEAVY_TIMEOUT" -ge 1 ] || die 'HEAVY_TIMEOUT must be at least 1'
+[ "$HEAVY_SLOTS" -ge 1 ] || die 'HEAVY_SLOTS must be at least 1'
+[ "$HEAVY_CPU_QUOTA" -ge 1 ] || die 'HEAVY_CPU_QUOTA must be at least 1'
+command -v flock >/dev/null || die 'flock not found (util-linux)'
+
+# Size with optional K/M/G/T suffix -> bytes.
+to_bytes() {
+  local n=${1%[KkMmGgTt]} s=${1: -1}
+  [[ "$n" =~ ^[0-9]+$ ]] || return 1
+  case "$s" in
+    K|k) echo $((n * 1024)) ;; M|m) echo $((n * 1024 ** 2)) ;;
+    G|g) echo $((n * 1024 ** 3)) ;; T|t) echo $((n * 1024 ** 4)) ;;
+    *) echo "$n" ;;
+  esac
+}
+
+mem_total_bytes=$(awk '/^MemTotal:/{print $2 * 1024}' /proc/meminfo)
+if [ -n "${HEAVY_MEMORY_MAX:-}" ]; then
+  mem_max=$(to_bytes "$HEAVY_MEMORY_MAX") || die "bad HEAVY_MEMORY_MAX '$HEAVY_MEMORY_MAX'"
+else
+  mem_max=$((mem_total_bytes * HEAVY_MEM_PCT / 100))
+fi
+if [ -n "${HEAVY_MEMORY_HIGH:-}" ]; then
+  mem_high=$(to_bytes "$HEAVY_MEMORY_HIGH") || die "bad HEAVY_MEMORY_HIGH '$HEAVY_MEMORY_HIGH'"
+else
+  mem_high=$((mem_max * HEAVY_MEM_HIGH_PCT / 100))
+fi
+cores=$(((HEAVY_CPU_QUOTA + 99) / 100))
+
+# ---- slot semaphore -------------------------------------------------------------------
+base=${HEAVY_DIR:-${XDG_RUNTIME_DIR:-$HOME/.cache}/heavy}
+( umask 077; mkdir -p "$base" ) || die "cannot create $base"
+
+show_holders() {
+  local f pid cmd any=0
+  if [ "$class" = mobile ] && [ "$mobile_held" = 0 ]; then
+    echo "heavy: another mobile job is running; waiting up to ${HEAVY_WAIT}s. Slot holders:" >&2
+  else
+    echo "heavy: all $HEAVY_SLOTS slots are busy; waiting up to ${HEAVY_WAIT}s. Holders:" >&2
+  fi
+  for f in "$base"/slot.*.info; do
+    [ -f "$f" ] || continue
+    IFS=$'\t' read -r pid cmd <"$f" || continue
+    [ -n "$pid" ] || continue
+    kill -0 "$pid" 2>/dev/null || continue
+    echo "  pid $pid: $cmd" >&2; any=1
+  done
+  [ "$any" = 1 ] || echo '  (unknown)' >&2
+  if [ "$class" = mobile ] && [ "$mobile_held" = 0 ] && [ -f "$base/mobile.info" ]; then
+    echo "heavy: mobile jobs run one at a time; mobile holder: $(cut -f2 "$base/mobile.info")" >&2
+  fi
+}
+
+deadline=$((SECONDS + HEAVY_WAIT)) announced=0 slot='' mobile_held=0
+while :; do
+  if [ "$class" = mobile ] && [ "$mobile_held" = 0 ]; then
+    exec {mobilefd}>>"$base/mobile.lock" || die "cannot open $base/mobile.lock"
+    if flock -n "$mobilefd"; then
+      mobile_held=1; printf '%s\t%s\n' "$$" "$*" >"$base/mobile.info"
+    else
+      exec {mobilefd}>&-
+    fi
+  fi
+  if [ "$class" != mobile ] || [ "$mobile_held" = 1 ]; then
+    for ((i = 1; i <= HEAVY_SLOTS; i++)); do
+      exec {lockfd}>>"$base/slot.$i.lock" || die "cannot open $base/slot.$i.lock"
+      if flock -n "$lockfd"; then slot=$i; break 2; fi
+      exec {lockfd}>&-
+    done
+  fi
+  if [ "$announced" = 0 ]; then show_holders; announced=1; fi
+  if [ "$SECONDS" -ge "$deadline" ]; then
+    [ "$mobile_held" = 0 ] || rm -f "$base/mobile.info"
+    die "gave up after ${HEAVY_WAIT}s waiting for a slot (HEAVY_WAIT); the machine is busy with other heavy jobs"
+  fi
+  sleep 1
+done
+printf '%s\t%s\n' "$$" "$*" >"$base/slot.$slot.info"
+[ "$announced" = 0 ] || echo "heavy: slot $slot acquired" >&2
+
+# ---- environment ----------------------------------------------------------------------
+export HEAVY_ACTIVE=1 HEAVY_SLOT=$slot
+export RUNNER_UP_CORES=$cores CARGO_BUILD_JOBS=$cores MAKEFLAGS="-j$cores"
+run_id="heavy-$$-$(date +%s)"
+
+use_scope=0
+if command -v systemd-run >/dev/null && systemd-run --user --scope --quiet -- true >/dev/null 2>&1; then
+  use_scope=1
+fi
+
+cmd=(timeout -k 10 "$HEAVY_TIMEOUT" "$@")
+if command -v nice >/dev/null; then
+  if command -v ionice >/dev/null; then cmd=(ionice -c 2 -n 7 "${cmd[@]}"); fi
+  cmd=(nice -n 10 "${cmd[@]}")
+fi
+if [ "$use_scope" = 1 ]; then
+  unit=$run_id.scope
+  props=(-p "MemoryHigh=$mem_high" -p "MemoryMax=$mem_max" -p "CPUQuota=${HEAVY_CPU_QUOTA}%" -p TimeoutStopSec=5s)
+  [ -z "$HEAVY_SWAP_MAX" ] || props+=(-p "MemorySwapMax=$HEAVY_SWAP_MAX")
+  cmd=(systemd-run --user --scope --quiet --collect --unit="$unit" "${props[@]}" -- "${cmd[@]}")
+else
+  export HEAVY_RUN_ID=$run_id
+  echo 'heavy: systemd-run --user unavailable; running with nice/ionice only (no memory or CPU cap)' >&2
+fi
+
+# ---- run and clean up -----------------------------------------------------------------
+# Kill whatever is still alive in the run: the scope's cgroup, or processes carrying our tag.
+reap() {
+  local d pid
+  if [ "$use_scope" = 1 ]; then
+    systemctl --user stop "$unit" >/dev/null 2>&1 || true
+  else
+    for d in /proc/[0-9]*; do
+      pid=${d#/proc/}
+      [ "$pid" = "$$" ] && continue
+      [ -r "$d/environ" ] || continue
+      grep -qasz "^HEAVY_RUN_ID=$run_id\$" "$d/environ" && kill -KILL "$pid" 2>/dev/null
+    done
+  fi
+  return 0
+}
+finish() {
+  reap; rm -f "$base/slot.$slot.info"
+  [ "$mobile_held" = 0 ] || rm -f "$base/mobile.info"
+}
+
+child=''
+# shellcheck disable=SC2317  # runs from the signal traps below
+on_signal() { # name exit-code
+  if [ "$use_scope" = 1 ]; then
+    systemctl --user kill --kill-whom=all --signal=SIGTERM "$unit" >/dev/null 2>&1 || true
+  elif [ -n "$child" ]; then kill -TERM "$child" 2>/dev/null || true; fi
+  wait "$child" 2>/dev/null
+  finish
+  exit "$2"
+}
+trap 'on_signal INT 130' INT
+trap 'on_signal TERM 143' TERM
+trap 'on_signal HUP 129' HUP
+
+# Background + wait keeps the wrapper responsive to signals; <&0 keeps the caller's stdin/tty.
+"${cmd[@]}" <&0 &
+child=$!
+wait "$child"
+rc=$?
+trap - INT TERM HUP
+finish
+if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
+  echo "heavy: $class job stopped after the ${HEAVY_TIMEOUT}s limit (HEAVY_TIMEOUT, max 7200) or at its ${HEAVY_MEM_PCT}% memory cap. Do not rerun it unchanged: narrow it (one package, one test) or report it as blocked." >&2
+fi
+exit "$rc"

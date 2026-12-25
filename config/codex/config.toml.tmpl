@@ -2,8 +2,8 @@
 # Codex keeps writing state into this file (projects trust, hooks.state,
 # notices), so setup.sh only writes it when absent; otherwise it drops
 # config.toml.agent-home next to it for a manual merge.
-# Hooks live in hooks.json and are installed by tokenimum (`tkm init`),
-# OtherSkill (`otherskill setup`) and Orca. MCP `so` is added by `so install`.
+# Hooks live in hooks.json and are installed by OtherSkill (`otherskill setup`),
+# Orca and agent-home (heavy-gate). MCP `so` is added by `so install`.
 
 approval_policy = "on-request"
 sandbox_mode = "workspace-write"
