@@ -54,8 +54,10 @@
 # bind = "127.0.0.1"
 # port = 7878
 
-# [supervisor]
-# idle_exit = "10m"
+# so.service keeps the supervisor running. The default (10m) would stop it when idle and
+# systemd would restart it, over and over.
+[supervisor]
+idle_exit = "3650d"
 
 # [notifications]
 # desktop = true
