@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Hermetic checks for bin/heavy (slots, caps, cleanup, nesting) and bin/heavy-gate (deny patterns).
-# shellcheck disable=SC2016,SC2317,SC2088
+# shellcheck disable=SC2016,SC2317,SC2329,SC2088
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
