@@ -49,7 +49,7 @@ Setup starts with selected runtime paths and tool configuration locations. It su
 
 The optional TTS component is a Git checkout. Setup stops if that checkout has local changes or a different origin. Set `AH_SRC_DIR` in your environment to choose a directory other than `~/dev`.
 
-Setup adds missing managed settings while keeping existing user values. For files such as Claude instructions or `~/.codex/config.toml`, review the `.agent-home` copy before merging it or using `--force`. By default, setup skips writes through linked config directories and preserves file symlinks. Review your harness's permissions and hooks before using it in an unfamiliar workspace.
+Setup adds missing managed settings while keeping existing user values. All agents share one instruction file, [config/AGENTS.md](config/AGENTS.md): setup links `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md` and `~/.gemini/GEMINI.md` to it, and leaves a file with your own text alone. For files such as `~/.codex/config.toml`, review the `.agent-home` copy before merging it or using `--force`. By default, setup skips writes through linked config directories and preserves file symlinks. Review your harness's permissions and hooks before using it in an unfamiliar workspace.
 
 ## Sign-in and optional components
 
