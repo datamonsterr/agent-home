@@ -24,18 +24,6 @@
       "repo": "https://openrouter.ai/docs"
     },
     {
-      "name": "tts",
-      "transport": "stdio",
-      "command": "${AH_SRC_DIR}/tts-server/.venv/bin/python",
-      "args": ["${AH_SRC_DIR}/tts-server/mcp_server.py"],
-      "env": [],
-      "harnesses": [],
-      "registered_by": "you, in the harness that needs it",
-      "install": "components/tts.sh (optional; needs TTS_SERVER_REPO and an NVIDIA GPU)",
-      "repo": "",
-      "note": "Local VieNeu-TTS HTTP service on 127.0.0.1:8765 plus an MCP `speak` tool for narrated demo videos."
-    },
-    {
       "name": "cloudflare",
       "transport": "http",
       "url": "https://mcp.cloudflare.com/mcp",

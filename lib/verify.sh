@@ -11,13 +11,25 @@ match_all() {
 }
 
 verify() {
-  local tool name mode missing="" library=${SKILL_LIBRARY:-$XDG_DATA_HOME/skill-library}
+  local tool name mode missing=""
+  local -a units=(mem-guard.service cargo-target-prune.timer disk-clean.timer)
+  local library=${SKILL_LIBRARY:-$XDG_DATA_HOME/skill-library}
   local os_config=${OPENCODE_CONFIG_DIR:-$XDG_CONFIG_HOME/opencode}
   local codex_config=${CODEX_HOME:-$HOME/.codex}
   local agy_config=$HOME/.gemini/config
-  for tool in claude codex agy opencode heavy heavy-gate; do
+  for tool in claude codex agy opencode heavy heavy-gate node pnpm uv gh; do
     check "$tool executable" have "$tool"
   done
+  if [ "$PROFILE" = headless ]; then
+    check "goat2 executable" have goat2
+    check "goat2-host.service active" install_env systemctl --user is-active --quiet goat2-host.service
+  else
+    if have goat2; then ok "goat2 executable"
+    elif [ -x "$HOME/.local/opt/goat2/resources/bin/goat2" ]; then
+      ok "bundled goat2 executable (launch GOAT 2 to add it to PATH)"
+    else warn "goat2 executable"; fi
+    units+=(sccache.service)
+  fi
   have jq || { warn "jq unavailable; skipping configuration checks"; return 0; }
 
   check "agy settings" jq -e 'type == "object"' "$HOME/.gemini/antigravity-cli/settings.json"
@@ -37,7 +49,7 @@ verify() {
   if [ -z "$missing" ]; then ok "GOAT core skills"; else warn "GOAT core skills missing:$missing"; fi
 
   if have systemctl && install_env systemctl --user show-environment >/dev/null 2>&1; then
-    for mode in mem-guard.service cargo-target-prune.timer disk-clean.timer; do
+    for mode in "${units[@]}"; do
       if install_env systemctl --user is-active --quiet "$mode" && install_env systemctl --user is-enabled --quiet "$mode"; then
         ok "$mode enabled and active"
       else warn "$mode inactive or disabled"; fi

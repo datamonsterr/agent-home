@@ -12,8 +12,7 @@
 : "${XDG_CONFIG_HOME:=$HOME/.config}"
 : "${XDG_DATA_HOME:=$HOME/.local/share}"
 : "${AH_BIN_DIR:=$HOME/.local/bin}"
-: "${AH_SRC_DIR:=$HOME/dev}"
-export XDG_CONFIG_HOME XDG_DATA_HOME AH_BIN_DIR AH_SRC_DIR
+export XDG_CONFIG_HOME XDG_DATA_HOME AH_BIN_DIR
 
 # Ensure tools installed by earlier components are immediately discoverable.
 for _p in "$HOME/.local/bin" "$AH_BIN_DIR" "$HOME/.cargo/bin" "$HOME/.bun/bin" "$HOME/.local/share/mise/shims"; do
@@ -86,7 +85,7 @@ backup() {
 # Variables allowed in templates. Only these are substituted; any other `$`
 # text (shell snippets inside JSON, etc.) is left untouched.
 # shellcheck disable=SC2016
-AH_TEMPLATE_VARS='${HOME} ${AH_BIN_DIR} ${AH_SRC_DIR} ${XDG_CONFIG_HOME} ${XDG_DATA_HOME} ${OPENROUTER_API_KEY} ${CONTEXT7_API_KEY} ${ZAI_API_KEY} ${HF_TOKEN} ${RESTIC_PASSWORD_FILE} ${RESTIC_LOCAL_REPO} ${RESTIC_OFFSITE_REPO}'
+AH_TEMPLATE_VARS='${HOME} ${AH_BIN_DIR} ${XDG_CONFIG_HOME} ${XDG_DATA_HOME} ${OPENROUTER_API_KEY} ${CONTEXT7_API_KEY} ${HF_TOKEN} ${RESTIC_PASSWORD_FILE} ${RESTIC_LOCAL_REPO} ${RESTIC_OFFSITE_REPO}'
 
 # render TEMPLATE: print the template with allowed ${VARS} substituted.
 render() {
@@ -210,36 +209,6 @@ merge_json() {
   [ -f "$dest" ] && run_install cp -p --backup=numbered --no-target-directory -- "$dest" "$dest.agent-home-bak.$AH_STAMP"
   run_install install -m 0600 "$new" "$dest"; rm -f "$new"
   ok "merged $dest"
-}
-
-# git_checkout URL DIR REF: detached checkout; refuses a dirty or unrelated directory.
-git_checkout() {
-  local url=$1 dir=$2 ref=$3
-  if [ -e "$dir/.git" ]; then
-    if [ "$DRY_RUN" = 1 ]; then
-      if [[ "$ref" =~ ^[[:xdigit:]]{40}$ ]] &&
-        [ "$(install_env git --no-optional-locks -C "$dir" config --local --get-all remote.origin.url 2>/dev/null)" = "$url" ] &&
-        [ "$(install_env git --no-optional-locks -C "$dir" rev-parse HEAD 2>/dev/null)" = "${ref,,}" ]; then return 0; fi
-    else
-      local origin status
-      origin=$(install_env git -C "$dir" config --local --get-all remote.origin.url) || die "$dir has no configured origin"
-      [ "$origin" = "$url" ] || die "$dir has a different origin; choose a clean source directory"
-      status=$(install_env git -C "$dir" status --porcelain) || die "cannot inspect $dir"
-      [ -z "$status" ] || die "$dir has local changes; use a clean source checkout"
-      if [[ "$ref" =~ ^[[:xdigit:]]{40}$ ]] &&
-        [ "$(install_env git -C "$dir" rev-parse HEAD 2>/dev/null)" = "${ref,,}" ]; then return 0; fi
-    fi
-  else
-    if [ -d "$dir" ] && [ "$DRY_RUN" != 1 ]; then
-      local children
-      children=$(find "$dir" -mindepth 1 -maxdepth 1 -print -quit) || die "cannot inspect $dir"
-      [ -z "$children" ] || die "$dir is not an empty source directory"
-    fi
-    run_install git init --quiet -- "$dir" || return
-    run_install git -C "$dir" remote add -- origin "$url" || return
-  fi
-  run_install git -C "$dir" fetch --quiet --no-tags -- origin "$ref" || return
-  run_install git -C "$dir" checkout --quiet --detach FETCH_HEAD
 }
 
 # tool_field NAME FIELD: read a field of manifest/tools.json.
@@ -406,7 +375,7 @@ load_env() {
     k=${line%%=*}
     case " $AH_SECRET_VARS $AH_SETUP_OPTIONS " in
       *" $k "*) ;;
-      *) die 'unsupported variable in .env (see .env.example)' ;;
+      *) warn 'ignoring unsupported variable in .env (see .env.example)'; continue ;;
     esac
     [[ "$k" =~ ^[A-Z_][A-Z0-9_]*$ ]] || die 'invalid variable name in .env'
     [ -n "${!k+x}" ] && continue
@@ -422,8 +391,9 @@ component_tools() { jq -r --arg c "$1" '.tools[] | select(.component==$c) | .nam
 
 # install_component_tools C: install each tool managed by component C.
 install_component_tools() {
-  local t
-  for t in $(component_tools "$1"); do install_tool "$t"; done
+  local t tools
+  tools=$(component_tools "$1")
+  for t in $tools; do install_tool "$t"; done
 }
 
 # write_secret_env FILE VAR...: write VAR=value lines (0600) for vars that are set.
