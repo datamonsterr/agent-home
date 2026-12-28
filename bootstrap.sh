@@ -10,7 +10,7 @@ AGENT_UID=""
 AGENT_HOME=""
 AGENT_RUNTIME_DIR=""
 PROFILE=${PROFILE:-headless}
-DOTFILES_BRANCH=${DOTFILES_BRANCH:-main}
+DOTFILES_BRANCH=${DOTFILES_BRANCH:-}
 ENABLE_WARP_PROXY=${ENABLE_WARP_PROXY:-0}
 BOOTSTRAP_URL=https://raw.githubusercontent.com/datamonsterr/agent-home/main/bootstrap.sh
 BOOTSTRAP_TTY=${BOOTSTRAP_TTY:-/dev/tty}
@@ -291,7 +291,11 @@ main() {
     esac
     shift
   done
-  case "$PROFILE" in headless|laptop) ;; *) die "profile must be headless or laptop" ;; esac
+  case "$PROFILE" in
+    headless) DOTFILES_BRANCH=${DOTFILES_BRANCH:-headless} ;;
+    laptop) DOTFILES_BRANCH=${DOTFILES_BRANCH:-main} ;;
+    *) die "profile must be headless or laptop" ;;
+  esac
   case "$ENABLE_WARP_PROXY" in 0|1) ;; *) die "ENABLE_WARP_PROXY must be 0 or 1" ;; esac
 
   # Keep relative .env paths relative to the caller across user and repo changes.

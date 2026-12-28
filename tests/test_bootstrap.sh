@@ -286,7 +286,7 @@ test_order_and_secrets() {
   # Step 6 dotfiles/install.sh env contract.
   grep -Fxq 'AGENT_USER=agent' "$STATE/dotfiles_env" || fail "dotfiles missing AGENT_USER"
   grep -Fxq "DOTFILES_DIR=$USER_HOME/dotfiles" "$STATE/dotfiles_env" || fail "dotfiles missing DOTFILES_DIR"
-  grep -Fxq 'DOTFILES_BRANCH=linux-headless-agent' "$STATE/dotfiles_env" || fail "dotfiles missing DOTFILES_BRANCH"
+  grep -Fxq 'DOTFILES_BRANCH=headless' "$STATE/dotfiles_env" || fail "dotfiles missing DOTFILES_BRANCH"
   grep -Fxq 'NON_INTERACTIVE=1' "$STATE/dotfiles_env" || fail "dotfiles missing NON_INTERACTIVE=1"
   grep -Fxq 'ENABLE_WARP_PROXY=0' "$STATE/dotfiles_env" || fail "dotfiles missing ENABLE_WARP_PROXY=0"
 
