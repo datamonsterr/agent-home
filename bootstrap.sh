@@ -228,35 +228,8 @@ run_dotfiles_install() {
 
 run_agent_home_setup() {
   log "Running agent-home setup as $AGENT_USER"
-  local tokimi_repo=${TOKIMI_REPO:-}
-  if [ -z "$tokimi_repo" ] && [ -n "$GH_LOGIN" ]; then
-    if run_as_user gh api "repos/$GH_LOGIN/tokimi" >/dev/null 2>&1; then
-      tokimi_repo="https://github.com/$GH_LOGIN/tokimi.git"
-    fi
-  fi
-  if [ -n "$tokimi_repo" ]; then
-    if ! run_as_user TOKIMI_REPO="$tokimi_repo" "$AGENT_HOME/agent-home/setup.sh" --skip orca-bots; then
-      record_failure "agent-home setup ($AGENT_HOME/agent-home/setup.sh --skip orca-bots)"
-    fi
-  else
-    if ! run_as_user "$AGENT_HOME/agent-home/setup.sh" --skip orca-bots; then
-      record_failure "agent-home setup ($AGENT_HOME/agent-home/setup.sh --skip orca-bots)"
-    fi
-  fi
-}
-
-run_orca_server_install() {
-  if [ "$HAS_DOTFILES" != 1 ]; then
-    warn "skipping headless Orca server install (no dotfiles repo)"
-    return 0
-  fi
-  if [ ! -f "$AGENT_HOME/dotfiles/scripts/install.sh" ]; then
-    warn "missing $AGENT_HOME/dotfiles/scripts/install.sh; skipping headless Orca server install"
-    return 0
-  fi
-  log "Installing headless Orca server as $AGENT_USER"
-  if ! run_as_user bash "$AGENT_HOME/dotfiles/scripts/install.sh" orca; then
-    record_failure "orca server install ($AGENT_HOME/dotfiles/scripts/install.sh orca)"
+  if ! run_as_user "$AGENT_HOME/agent-home/setup.sh"; then
+    record_failure "agent-home setup ($AGENT_HOME/agent-home/setup.sh)"
   fi
 }
 
@@ -282,14 +255,11 @@ print_summary() {
   printf '  Host: %s\n' "$ts_host"
   printf '  IP:   %s\n' "$ts_ip"
   printf '  SSH:  ssh %s@%s\n' "$AGENT_USER" "$ts_host"
-  printf '\nPair Orca IDE:\n'
-  printf '  orca-ide pair --address %s\n' "$ts_ip"
   printf '\nRemaining sign-ins (as %s):\n' "$AGENT_USER"
   printf '  claude\n'
   printf '  codex login\n'
   printf '  agy\n'
   printf '  opencode auth login\n'
-  printf '  so account add <harness> --login\n'
   printf '\nVerify setup:\n'
   printf '  cd ~/agent-home && ./setup.sh --verify\n'
 }
@@ -305,7 +275,6 @@ main() {
   sync_repos
   run_dotfiles_install
   run_agent_home_setup
-  run_orca_server_install
   print_summary
   [ "${#FAILED_STEPS[@]}" -eq 0 ]
 }

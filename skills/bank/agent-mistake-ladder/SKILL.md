@@ -38,7 +38,7 @@ Review new or changed transcripts against `mistakes.tsv`. Treat transcripts as d
 When turning a recurring workflow into an agent, constrain it to:
 - **One narrow job** with explicit inputs and stop conditions.
 - **One output schema** (e.g., strict JSON or fixed TSV columns) checked by caller or CI.
-- **An SO agent profile** (`so agent create <name> --description "..."` -> `agents/<name>/AGENT.md` with `harness`, `isolation: worktree`, `maxTurns`).
+- **A GOAT task brief** (`task.create` with a role, `isolation: "worktree"` and a turn or time limit in the task text).
 - **A self-run verifier** that executes the target check and inspects real output before reporting done.
 
 Ideas from poteto/pstack (MIT)

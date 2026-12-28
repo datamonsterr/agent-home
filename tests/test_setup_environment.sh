@@ -6,7 +6,7 @@ fixture=$(mktemp -d)
 trap 'rm -rf -- "$fixture"' EXIT
 mkdir "$fixture"/{src,home,tmp,bin,config,data,runtime}
 cp "$root/setup.sh" "$fixture/src/"
-for path in lib components config manifest systemd bin; do ln -s "$root/$path" "$fixture/src/$path"; done
+for path in lib components config manifest systemd bin skills; do ln -s "$root/$path" "$fixture/src/$path"; done
 : >"$fixture/src/.env"
 
 # Record variable names only. Keep executing the real utilities.
@@ -29,7 +29,7 @@ SH
 done
 
 mkdir -p "$fixture/home/.gemini/config"
-printf '%s\n' '{"mcpServers":{"so":{},"context7":{"headers":{"CONTEXT7_API_KEY":"fixture-configured"}}}}' >"$fixture/home/.gemini/config/mcp_config.json"
+printf '%s\n' '{"mcpServers":{"context7":{"headers":{"CONTEXT7_API_KEY":"fixture-configured"}}}}' >"$fixture/home/.gemini/config/mcp_config.json"
 setup() {
   env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
     XDG_CONFIG_HOME="$fixture/config" XDG_DATA_HOME="$fixture/data" XDG_RUNTIME_DIR="$fixture/runtime" \
@@ -45,7 +45,7 @@ for name in "$@"; do
   rm -f "$fixture"/utility-{calls,inherited}
   if [ "$name" = preview ]; then
     find "$fixture"/{home,tmp,config,data,runtime} -printf '%p %s %T@\n' | sort >"$fixture/before"
-    setup --dry-run --only configs,so,services >"$fixture/$name.log" 2>&1
+    setup --dry-run --only configs,services >"$fixture/$name.log" 2>&1
     find "$fixture"/{home,tmp,config,data,runtime} -printf '%p %s %T@\n' | sort >"$fixture/after"
     cmp "$fixture/before" "$fixture/after"
   else
@@ -54,11 +54,11 @@ for name in "$@"; do
   grep -Fxq dirname "$fixture/utility-calls"
   case "$name" in
     list) grep -Fxq configs "$fixture/$name.log" ;;
-    preview) grep -Fq "would resolve the Cargo target directory" "$fixture/$name.log" ;;
+    preview) grep -Fq "merge heavy-gate hook" "$fixture/$name.log" ;;
     verify)
       grep -Fxq date "$fixture/utility-calls"
       grep -Fxq jq "$fixture/utility-calls"
-      grep -Fq 'ok agy SO and authenticated Context7 MCP' "$fixture/$name.log" ;;
+      grep -Fq 'ok agy authenticated Context7 MCP' "$fixture/$name.log" ;;
   esac
   if grep -Eq 'fixture-(ambient|context|router|github)' "$fixture/$name.log"; then
     printf 'FAIL: %s printed a setup value\n' "$name" >&2

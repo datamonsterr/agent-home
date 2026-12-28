@@ -3,15 +3,14 @@
 
   disk-clean audit --all --json     inventory before cleanup (--cached for follow-up queries)
   disk-clean report                 where the space is, and what is safe to remove
-  disk-clean clean [--dry-run]      remove what is safe now (idle build output, stale scratchpads,
-                                    merged SO run worktrees; tool caches when space is low)
+  disk-clean clean [--dry-run]      remove what is safe now (idle build output, stale scratchpads;
+                                    tool caches when space is low)
   disk-clean clean --full           also tool caches and active-looking-but-idle caches
-  disk-clean worktree PATH          remove build output inside one worktree now (Orca archive hook)
+  disk-clean worktree PATH          remove build output inside one worktree now
 
-Never removes: source, git data of unmerged work, anything a running process, cargo lock, live
-Orca worker or active SO run is using. Config (env): DISK_CLEAN_ROOTS (path list), DISK_CLEAN_LOW_GB
-(default 20), DISK_CLEAN_TARGET_IDLE_H (6), DISK_CLEAN_MODULES_IDLE_H (24),
-DISK_CLEAN_SCRATCH_IDLE_H (48).
+Never removes: source, git data, anything a running process or cargo lock is using. Config (env):
+DISK_CLEAN_ROOTS (path list), DISK_CLEAN_LOW_GB (default 20), DISK_CLEAN_TARGET_IDLE_H (6),
+DISK_CLEAN_MODULES_IDLE_H (24), DISK_CLEAN_SCRATCH_IDLE_H (48).
 """
 
 import argparse
@@ -31,9 +30,6 @@ HOME = Path.home()
 GB = 1_000_000_000
 CARGO_TAG = b'Signature: 8a477f597d28d172789f06886806bc55'
 CARGO_LOCKS = ('.cargo-lock', '.cargo-build-lock', '.cargo-artifact-lock')
-SO_FINISHED = {'succeeded', 'failed', 'cancelled', 'canceled'}
-SO_SETTLED = SO_FINISHED | {'pending_review', 'completed', 'done', 'accepted', 'rejected',
-                            'merged', 'exited', 'abandoned'}
 SKIP_WALK = {'.git', 'node_modules', '.venv', 'proc', 'go-build', 'sccache', '_cacache', 'ms-playwright',
              'mise', 'uv', 'pnpm', 'registry', 'git'}
 
@@ -53,7 +49,7 @@ def default_roots():
     raw = os.environ.get('DISK_CLEAN_ROOTS')
     if raw:
         return [Path(p) for p in raw.split(os.pathsep) if p]
-    return [HOME / 'orca', HOME / 'dev', cache_home(), Path('/media/storage/cache')]
+    return [HOME / 'dev', cache_home(), Path('/media/storage/cache')]
 
 
 # ---------------------------------------------------------------- measuring
@@ -175,45 +171,6 @@ def run(cmd, cwd=None, timeout=60):
     return r.stdout if r.returncode == 0 else None
 
 
-def parse_orca_live(text):
-    live = []
-    for line in (text or '').splitlines():
-        fields = line.split()
-        if 'liveness=live' in fields:
-            for f in fields:
-                if f.startswith('workspace='):
-                    live.append(f.split('::')[-1])
-    return live
-
-
-def parse_so_runs(text):
-    with suppress(ValueError, TypeError):
-        return json.loads(text or '[]')
-    return []
-
-
-class Agents:
-    """Live Orca workers and SO runs; a missing CLI contributes nothing."""
-
-    def __init__(self, orca_text=None, so_runs=None):
-        if orca_text is None:
-            orca_text = run(['orca', 'orchestration', 'worker-list', '--environment', 'local'])
-        if so_runs is None:
-            so_runs = parse_so_runs(run(['so', '--json', 'worktrees', 'list']))
-        self.live = [p.rstrip('/') for p in parse_orca_live(orca_text)]
-        self.so_runs = so_runs
-        self.so_active = [r['path'].rstrip('/') for r in so_runs
-                          if r.get('state') not in SO_SETTLED and r.get('path')]
-
-    def busy(self, worktree):
-        w = str(worktree).rstrip('/')
-        for live in self.live:
-            family = live + '-worktrees/'
-            if w == live or w.startswith(live + '/') or w.startswith(family):
-                return True
-        return any(w == a or w.startswith(a + '/') for a in self.so_active)
-
-
 def worktree_of(path):
     for p in [Path(path), *Path(path).parents]:
         if (p / '.git').exists():
@@ -267,11 +224,6 @@ def is_cargo_tag(path):
     return False
 
 
-def is_so_run_worktree(worktree, so_runs):
-    w = str(worktree).rstrip('/')
-    return any(r.get('path', '').rstrip('/') == w for r in so_runs) or Path(w).parent.name.endswith('-worktrees')
-
-
 def scratch_sessions():
     """Claude per-session temp dirs: <cache>/tmp/claude-<uid>/<project>/<session>."""
     base = cache_home() / 'tmp' / f'claude-{os.getuid()}'
@@ -313,7 +265,7 @@ def decide(item, now, idle_h, in_use):
     return 'remove', f'idle {age_h:.0f}h'
 
 
-def collect(args, agents, paths, now, low):
+def collect(args, paths, now, low):
     items = []
     target_idle = 1 if low else env_num('DISK_CLEAN_TARGET_IDLE_H', 6)
     modules_idle = 6 if low else env_num('DISK_CLEAN_MODULES_IDLE_H', 24)
@@ -321,15 +273,15 @@ def collect(args, agents, paths, now, low):
     user_cargo_cache = cache_home() / 'cargo-target'
     for kind, path in find_build_dirs(default_roots()):
         wt = worktree_of(path.parent)
-        if kind == 'node' and not args.full and not (wt and is_so_run_worktree(wt, agents.so_runs)):
-            continue  # Orca worktrees keep their node_modules unless --full: reinstalling is slow.
+        if kind == 'node' and not args.full and not (wt and wt.parent.name.endswith('-worktrees')):
+            continue  # Other checkouts keep their node_modules unless --full: reinstalling is slow.
         if path == user_cargo_cache and not (args.full or low):
             continue  # cargo-target-prune owns the user's shared cache.
         it = Item(kind, path, wt)
         it.bytes, it.mtime = measure(path)
         if wt:
             it.mtime = max(it.mtime, git_activity(wt))
-        busy = (uses(paths, path) or (wt is not None and (uses(paths, wt) or agents.busy(wt)))
+        busy = (uses(paths, path) or (wt is not None and uses(paths, wt))
                 or (kind == 'cargo' and cargo_lock_busy(path)))
         it.verdict, it.reason = decide(it, now, target_idle if kind == 'cargo' else modules_idle, busy)
         items.append(it)
@@ -341,57 +293,13 @@ def collect(args, agents, paths, now, low):
         else:
             it.verdict, it.reason = decide(it, now, scratch_idle, uses(paths, session))
         items.append(it)
-    items.extend(so_worktree_items(agents, paths, now))
     return items
-
-
-def so_worktree_items(agents, paths, now):
-    """Finished SO run worktrees whose branch is merged elsewhere and whose tree is clean."""
-    out = []
-    for r in agents.so_runs:
-        path, branch = r.get('path'), r.get('branch')
-        if not (r.get('exists') and path and branch and Path(path).is_dir()):
-            continue
-        it = Item('so-worktree', path, Path(path))
-        it.branch = branch
-        # Build output inside is listed (and removed) as its own item.
-        it.bytes, it.mtime = measure(path, skip=('target', 'node_modules'))
-        it.mtime = max(it.mtime, git_activity(path))
-        if r.get('state') not in SO_FINISHED:
-            it.reason = f"run {r.get('state')}"
-        elif uses(paths, path) or agents.busy(path):
-            it.reason = 'in use'
-        elif run(['git', 'status', '--porcelain'], cwd=path) != '':
-            it.reason = 'uncommitted changes'
-        elif not branch_merged(path, branch):
-            it.reason = 'branch not merged into another branch'
-        elif now - it.mtime < 24 * 3600:
-            it.reason = 'finished less than 24h ago'
-        else:
-            it.verdict, it.reason = 'remove', f"run {r.get('state')}, merged, clean"
-        out.append(it)
-    return out
-
-
-def branch_merged(worktree, branch):
-    refs = run(['git', 'for-each-ref', '--contains', branch, '--format=%(refname)',
-                'refs/heads', 'refs/remotes'], cwd=worktree)
-    if refs is None:
-        return False
-    return any(r and r != f'refs/heads/{branch}' and not r.startswith('refs/heads/so/')
-               for r in refs.splitlines())
 
 
 # ---------------------------------------------------------------- actions
 
 def remove(it, dry):
     if dry:
-        return True
-    if it.kind == 'so-worktree':
-        repo = run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], cwd=it.path)
-        if repo is None or run(['git', 'worktree', 'remove', str(it.path)], cwd=it.path) is None:
-            return False
-        run(['git', '-C', str(Path(repo.strip()).parent), 'branch', '-D', it.branch])
         return True
     try:
         shutil.rmtree(it.path)
@@ -446,8 +354,8 @@ def cmd_clean(args):
         return 0
     free = free_bytes()
     low = low_space(free) or args.low
-    now, agents, paths = time.time(), Agents(), process_paths()
-    items = collect(args, agents, paths, now, low)
+    now, paths = time.time(), process_paths()
+    items = collect(args, paths, now, low)
     freed = 0
     for it in sorted(items, key=lambda i: -i.bytes):
         if not it.path.exists():
@@ -457,7 +365,7 @@ def cmd_clean(args):
                 print(f'keep    {human(it.bytes)}  {it.kind:<11} {it.path}  ({it.reason})')
             continue
         # Re-check right before deleting.
-        if not args.dry_run and it.kind != 'so-worktree':
+        if not args.dry_run:
             again = process_paths()
             if uses(again, it.path) or (it.owner and uses(again, it.owner)) or \
                (it.kind == 'cargo' and cargo_lock_busy(it.path)):
@@ -492,8 +400,8 @@ def cmd_clean(args):
 def cmd_report(args):
     print_free(free_bytes())
     args.full = True
-    now, agents, paths = time.time(), Agents(), process_paths()
-    items = collect(args, agents, paths, now, low=False)
+    now, paths = time.time(), process_paths()
+    items = collect(args, paths, now, low=False)
     groups = {}
     for it in items:
         key = (it.kind, 'removable now' if it.verdict == 'remove' else 'kept')
@@ -515,14 +423,11 @@ def cmd_report(args):
 def cmd_worktree(args):
     """Remove build output inside one worktree now (no idle wait), unless something uses it."""
     root = Path(args.path).resolve()
-    agents, paths = Agents(), process_paths()
+    paths = process_paths()
     freed = 0
     for kind, path in find_build_dirs([root], max_depth=4):
         if uses(paths, path) or (kind == 'cargo' and cargo_lock_busy(path)):
             print(f'keep {path} (in use)')
-            continue
-        if agents.so_active and any(str(path).startswith(a + '/') for a in agents.so_active):
-            print(f'keep {path} (active SO run)')
             continue
         size, _ = measure(path)
         it = Item(kind, path)
@@ -553,7 +458,7 @@ def audit_inventory(roots, errors):
     known = {p: name for name, p, _ in tool_caches()}
     known.update({HOME / p: kind for kind, paths in {
         'history': ['.codex/sessions', '.codex/archived_sessions', '.claude/projects',
-                    '.config/so/runs', '.local/share/opencode', '.config/orca'],
+                    '.local/share/opencode'],
         'credentials': ['.ssh', '.gnupg', '.aws', '.password-store'],
         'sdk': ['.rustup/toolchains', '.local/share/android-sdk', 'Android/Sdk'],
         'gradle-cache': ['.gradle/caches', '.gradle/wrapper'],
@@ -653,7 +558,7 @@ def audit_inventory(roots, errors):
     return items
 
 
-def audit_rows(items, agents, processes, now, reliable):
+def audit_rows(items, processes, now):
     busy = {}
     for name, pids in processes.items():
         if name.startswith('/'):
@@ -661,11 +566,9 @@ def audit_rows(items, agents, processes, now, reliable):
             for p in (path, *path.parents):
                 busy.setdefault(p, set()).update(pids)
     rows = []
-    so = {Path(r['path']): r for r in agents.so_runs if r.get('path')}
     for item in items:
         p, kind = item.path, item.kind
         pids = busy.get(p, set()) | busy.get(item.owner, set())
-        active = pids or (item.owner and agents.busy(item.owner))
         if item.owner and kind in ('cargo', 'node', 'android'):
             try:
                 item.mtime = max(item.mtime, git_activity(item.owner))
@@ -676,16 +579,11 @@ def audit_rows(items, agents, processes, now, reliable):
             reason = item.problem or 'owned by another user'
         elif kind in ('credentials', 'metadata', 'registry'):
             reason = 'private or repository data'
-        elif active:
-            verdict, reason = 'deferred', 'open files, process or active agent'
-        elif kind == 'worktree' and not reliable:
-            verdict, reason = 'deferred', 'agent activity unknown'
+        elif pids:
+            verdict, reason = 'deferred', 'open files or process'
         elif kind == 'worktree':
-            r = so.get(p, {})
             reason = 'checkout, merge status unverified'
-            if r.get('state') and r['state'] not in SO_FINISHED:
-                reason = 'SO run ' + r['state']
-            elif p.is_relative_to(HOME) and (p / '.git').is_file() and not (p / '.git').is_symlink():
+            if p.is_relative_to(HOME) and (p / '.git').is_file() and not (p / '.git').is_symlink():
                 dirty = run(['git', '--no-optional-locks', 'status', '--porcelain', '--ignored=matching'], cwd=p)
                 if dirty != '':
                     reason = 'dirty, ignored files or unavailable Git status'
@@ -700,9 +598,7 @@ def audit_rows(items, agents, processes, now, reliable):
             key, hours = idle[kind]
             locked = kind == 'cargo' and cargo_lock_busy(p)
             decision, reason = decide(item, now, env_num(f'DISK_CLEAN_{key}_IDLE_H', hours), locked)
-            if not reliable:
-                verdict, reason = 'deferred', 'agent activity unknown'
-            elif decision == 'keep':
+            if decision == 'keep':
                 verdict = 'deferred'
             elif (kind in ('scratch', 'android') or not item.owner
                   or not p.is_relative_to(HOME) or p.is_relative_to(HOME / 'dotfiles')):
@@ -740,22 +636,8 @@ def cmd_audit(args):
         errors, processes = [], {}
         now = time.time()
         items = audit_inventory(roots, errors)
-        orca = os.environ.get('ORCA_CLI_COMMAND') or 'orca-ide'
-        workers = run([orca, 'orchestration', 'worker-list', '--environment', 'local'])
-        runs = run(['so', '--json', 'worktrees', 'list'])
-        try:
-            records = json.loads(runs or '')
-            if not isinstance(records, list) or any(not isinstance(r, dict) for r in records):
-                runs = None
-        except ValueError:
-            runs = None
-        if not workers or 'scope.source=' not in workers:
-            workers = None
-        if workers is None or runs is None:
-            errors.append('Orca or SO activity unavailable')
-        agents = Agents(workers or '', parse_so_runs(runs))
         process_paths(processes)
-        rows = audit_rows(items, agents, processes, time.time(), workers is not None and runs is not None)
+        rows = audit_rows(items, processes, time.time())
         totals = {v: sum(r['bytes'] for r in rows if r['verdict'] == v)
                   for v in ('safe', 'deferred', 'approval', 'protected')}
         data = dict(roots=scope, all=args.all, started_at=now, scanned_at=time.time(),
@@ -799,7 +681,7 @@ def main(argv=None):
     r.add_argument('--verbose', action='store_true')
     c = sub.add_parser('clean', help='remove what is safe to remove')
     c.add_argument('--dry-run', '-n', action='store_true')
-    c.add_argument('--full', action='store_true', help='also tool caches, Orca node_modules')
+    c.add_argument('--full', action='store_true', help='also tool caches and every node_modules')
     c.add_argument('--low', action='store_true', help='act as if space were low (shorter idle times)')
     c.add_argument('--verbose', '-v', action='store_true')
     w = sub.add_parser('worktree', help='remove build output in one worktree now')

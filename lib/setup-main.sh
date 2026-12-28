@@ -4,8 +4,8 @@ AH_ROOT=$(cd "$(dirname -- "$0")" && pwd)
 export AH_ROOT
 
 # Order matters: later components use tools installed by earlier ones.
-DEFAULT_COMPONENTS=(prereqs agents orca configs so tokimi otherskill skills mcp orca-bots services extras)
-OPTIONAL_COMPONENTS=(backup tts orca-colab)
+DEFAULT_COMPONENTS=(prereqs agents configs skills mcp services extras)
+OPTIONAL_COMPONENTS=(backup tts)
 
 usage() {
   cat <<EOF

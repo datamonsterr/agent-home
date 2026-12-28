@@ -160,9 +160,6 @@ case "${1:-} ${2:-}" in
   "api user")
     printf '{"login":"octocat"}\n'
     ;;
-  "api repos/octocat/tokimi")
-    [ -f "$TEST_STATE/has_tokimi" ]
-    ;;
   *)
     exit 1
     ;;
@@ -184,8 +181,8 @@ if [ "${1:-}" = "clone" ]; then
     cat >"$dest/setup.sh" <<'SETUP'
 #!/usr/bin/env bash
 printf 'setup.sh %s\n' "$*" >>"$TEST_LOG"
-printf 'HOME=%s\nPWD=%s\nXDG_RUNTIME_DIR=%s\nDBUS_SESSION_BUS_ADDRESS=%s\nPATH=%s\nTOKIMI_REPO=%s\n' \
-  "$HOME" "$(pwd)" "${XDG_RUNTIME_DIR:-}" "${DBUS_SESSION_BUS_ADDRESS:-}" "$PATH" "${TOKIMI_REPO:-}" \
+printf 'HOME=%s\nPWD=%s\nXDG_RUNTIME_DIR=%s\nDBUS_SESSION_BUS_ADDRESS=%s\nPATH=%s\n' \
+  "$HOME" "$(pwd)" "${XDG_RUNTIME_DIR:-}" "${DBUS_SESSION_BUS_ADDRESS:-}" "$PATH" \
   >"$TEST_STATE/setup_env"
 if [ -f "$TEST_STATE/fail_setup" ]; then
   exit 1
@@ -193,7 +190,6 @@ fi
 SETUP
     chmod +x "$dest/setup.sh"
   elif [[ "$dest" == */dotfiles ]]; then
-    mkdir -p "$dest/scripts"
     cat >"$dest/install.sh" <<'DFINSTALL'
 #!/usr/bin/env bash
 printf 'dotfiles/install.sh\n' >>"$TEST_LOG"
@@ -201,11 +197,7 @@ printf 'AGENT_USER=%s\nDOTFILES_DIR=%s\nDOTFILES_BRANCH=%s\nNON_INTERACTIVE=%s\n
   "${AGENT_USER:-}" "${DOTFILES_DIR:-}" "${DOTFILES_BRANCH:-}" "${NON_INTERACTIVE:-}" "${ENABLE_WARP_PROXY:-}" \
   >"$TEST_STATE/dotfiles_env"
 DFINSTALL
-    cat >"$dest/scripts/install.sh" <<'DFORCA'
-#!/usr/bin/env bash
-printf 'dotfiles/scripts/install.sh %s\n' "$*" >>"$TEST_LOG"
-DFORCA
-    chmod +x "$dest/install.sh" "$dest/scripts/install.sh"
+    chmod +x "$dest/install.sh"
   fi
 elif [ "${1:-}" = "-C" ] && [ "${3:-}" = "pull" ]; then
   printf 'git pull %s\n' "$2" >>"$TEST_LOG"
@@ -258,7 +250,6 @@ run_bootstrap() {
 # 1. Order, unattended secrets handling, env contracts, and summary.
 test_order_and_secrets() {
   setup_env order_secrets
-  touch "$STATE/has_tokimi"
   local ts_secret='fixture-ts-authkey-secret-value'
   local gh_secret='fixture-gh-token-secret-value'
   local out
@@ -300,7 +291,7 @@ test_order_and_secrets() {
   grep -Fxq 'ENABLE_WARP_PROXY=0' "$STATE/dotfiles_env" || fail "dotfiles missing ENABLE_WARP_PROXY=0"
 
   # Step 7 agent-home setup.sh env, cwd, and args.
-  grep -Fxq 'setup.sh --skip orca-bots' "$LOG" || fail "setup.sh not invoked with --skip orca-bots"
+  grep -Fxq 'setup.sh ' "$LOG" || fail "setup.sh not invoked with the default components"
   grep -Fxq "HOME=$USER_HOME" "$STATE/setup_env" || fail "setup.sh missing HOME"
   grep -Fxq "PWD=$USER_HOME" "$STATE/setup_env" || fail "setup.sh did not run with cwd=$USER_HOME"
   grep -Fxq "XDG_RUNTIME_DIR=$RUN_USER_BASE/1001" "$STATE/setup_env" || fail "setup.sh missing XDG_RUNTIME_DIR"
@@ -308,17 +299,10 @@ test_order_and_secrets() {
     || fail "setup.sh missing DBUS_SESSION_BUS_ADDRESS"
   grep -Eq "^PATH=$USER_HOME/\.local/bin:$USER_HOME/\.cargo/bin:" "$STATE/setup_env" \
     || fail "setup.sh PATH does not put ~/.local/bin and ~/.cargo/bin first"
-  grep -Fxq 'TOKIMI_REPO=https://github.com/octocat/tokimi.git' "$STATE/setup_env" \
-    || fail "setup.sh did not receive TOKIMI_REPO"
 
-  # Step 8 headless Orca server install.
-  grep -Fxq 'dotfiles/scripts/install.sh orca' "$LOG" || fail "step 8 did not run dotfiles/scripts/install.sh orca"
-
-  # Step 9 summary contents.
+  # Step 8 summary contents.
   grep -Fq 'ssh agent@example.invalid' <<<"$out" || fail "summary missing ssh command"
-  grep -Fq 'orca-ide pair --address 192.0.2.10' <<<"$out" || fail "summary missing orca-ide pair command"
   grep -Fq 'codex login' <<<"$out" || fail "summary missing codex login"
-  grep -Fq 'so account add <harness> --login' <<<"$out" || fail "summary missing so account add"
   grep -Fq './setup.sh --verify' <<<"$out" || fail "summary missing verify command"
 
   pass "order, secrets redaction/cleanup, env contracts, and summary"
@@ -328,7 +312,7 @@ test_order_and_secrets() {
 test_rerun_skips_login() {
   setup_env rerun
   touch "$STATE/user_exists" "$STATE/ts_running" "$STATE/gh_authed"
-  mkdir -p "$USER_HOME/agent-home/.git" "$USER_HOME/dotfiles/.git" "$USER_HOME/dotfiles/scripts"
+  mkdir -p "$USER_HOME/agent-home/.git" "$USER_HOME/dotfiles/.git"
   cat >"$USER_HOME/agent-home/setup.sh" <<'EOF'
 #!/usr/bin/env bash
 printf 'setup.sh %s\n' "$*" >>"$TEST_LOG"
@@ -337,11 +321,7 @@ EOF
 #!/usr/bin/env bash
 printf 'dotfiles/install.sh\n' >>"$TEST_LOG"
 EOF
-  cat >"$USER_HOME/dotfiles/scripts/install.sh" <<'EOF'
-#!/usr/bin/env bash
-printf 'dotfiles/scripts/install.sh %s\n' "$*" >>"$TEST_LOG"
-EOF
-  chmod +x "$USER_HOME/agent-home/setup.sh" "$USER_HOME/dotfiles/install.sh" "$USER_HOME/dotfiles/scripts/install.sh"
+  chmod +x "$USER_HOME/agent-home/setup.sh" "$USER_HOME/dotfiles/install.sh"
 
   local out
   out=$(run_bootstrap 2>&1) || { printf '%s\n' "$out" >&2; fail "bootstrap failed on rerun"; }
@@ -364,9 +344,8 @@ test_missing_dotfiles_continues() {
   out=$(run_bootstrap 2>&1) || { printf '%s\n' "$out" >&2; fail "bootstrap failed when dotfiles missing"; }
 
   grep -Fq 'continuing with agent-home only' <<<"$out" || fail "missing warning for inaccessible dotfiles repo"
-  grep -Fxq 'setup.sh --skip orca-bots' "$LOG" || fail "agent-home setup did not run when dotfiles missing"
+  grep -Fxq 'setup.sh ' "$LOG" || fail "agent-home setup did not run when dotfiles missing"
   ! grep -Fq 'dotfiles/install.sh' "$LOG" || fail "dotfiles/install.sh ran despite missing dotfiles"
-  ! grep -Fq 'dotfiles/scripts/install.sh' "$LOG" || fail "dotfiles/scripts/install.sh ran despite missing dotfiles"
   grep -Fq 'Bootstrap summary' <<<"$out" || fail "summary not printed when dotfiles missing"
 
   pass "missing dotfiles repo warns and continues with agent-home only"
@@ -383,7 +362,6 @@ test_failed_step7_prints_summary() {
   grep -Fq 'Bootstrap summary' <<<"$out" || fail "summary not printed after step 7 failure"
   grep -Fq 'Failed steps:' <<<"$out" || fail "summary did not list Failed steps"
   grep -Fq 'agent-home setup' <<<"$out" || fail "summary did not name failed agent-home setup step"
-  grep -Fq 'dotfiles/scripts/install.sh orca' "$LOG" || fail "step 8 did not still run after step 7 failure"
 
   pass "failed step 7 continues to summary and exits non-zero"
 }

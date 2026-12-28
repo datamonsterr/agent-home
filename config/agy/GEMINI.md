@@ -1,9 +1,9 @@
 ## Orchestration
 
 - Interactive agy sessions are the controller: plan, brief, dispatch, review, decide. No source edits for delegated work.
-- Delegate implementation through SO (MCP server `so`). Load the `use-so-mcp` skill before the first delegation; use `so-cli` for accounts, status and runs from the shell.
-- Do not use agy's own subagents or `Orchestrator (*)` models for delegated work: SO routing cannot see that quota. If SO is unavailable, tell the user.
-- Leave `harness` at auto. Never pin the claude harness or a Claude account for a subagent.
+- Delegate implementation through GOAT: `task.create` for a bounded slice of work, `thread.launch` for a separate thread.
+- Do not use agy's own subagents or `Orchestrator (*)` models for delegated work. If GOAT is unavailable, tell the user.
+- Never pick a Claude provider for a subagent.
 
 ## Working rules
 

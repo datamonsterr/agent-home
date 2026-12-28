@@ -1,3 +1,0 @@
-gpu-cv-research
-hyperresearch
-orca-artifacts

@@ -21,7 +21,7 @@ Often in sequence: workbook (diverge, score) → brief (decide) → pitch script
 2. **Diverge**: many ideas, one per row; use `brainstorming`, `opportunity-solution-tree`, `competitor-analysis`, `customer-journey-map` from the skill bank when they fit.
 3. **Converge**: group, score ICE (or RICE via `prioritization-frameworks`), keep 3–5 options including "keep as is".
 4. **Test**: for each kept option, the assumption that kills it if wrong and the cheapest test (`brainstorm-experiments-new` for pretotypes).
-5. **Output**: build with `tools/docx_build.mjs` or `tools/xl_build.mjs` (spec formats: `prd-writing/references/spec-format.md`, `special-workbook/references/spec-format.md`). Delete every `guide` block. Title states the conclusion.
+5. **Output**: write the spec, then build the .docx with python-docx or the .xlsx with openpyxl (spec formats and rules: `prd-writing/references/spec-format.md`, `special-workbook/references/spec-format.md`). Open the result and check it against those rules. Delete every `guide` block. Title states the conclusion.
 6. A pitch can also become a deck: offer the Slides artifact type, using the script's slide table as content.
 
 Rules: every number is [F] with source or [A] with reason; options always include doing nothing; the output names who decides what and by when.

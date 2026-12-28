@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # jq variables and Claude runtime references are intentionally literal.
 # shellcheck disable=SC2016
-# SO is registered by so install. Remote credentials are applied separately.
+# Remote MCP servers: Context7 for all four harnesses, OpenRouter for Claude.
 mcp_config_writable() {
   if keep_config_directory_symlink "$1" || keep_config_symlink "$1"; then return 1; fi
   if [ -e "$1" ] && [ ! -f "$1" ]; then
@@ -109,7 +109,7 @@ main() (
       ((has("servers") | not) or (.servers | type == "object")) and
       (to_entries | any(.key != "servers" and (.value | type == "object" and (.type == "local" or .type == "remote")))))' \
       "$config" >/dev/null 2>&1; then
-    # The pinned SO installer still writes OpenCode 1's flat MCP table.
+    # Move OpenCode 1's flat MCP entries under mcp.servers.
     install_env jq 'def legacy: .key != "servers" and (.value | type == "object" and (.type == "local" or .type == "remote"));
       .mcp |= ((with_entries(select(legacy)) |
       with_entries(.value |= (if has("enabled") then .disabled = (.enabled | not) | del(.enabled) else . end))) as $old |

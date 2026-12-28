@@ -47,7 +47,7 @@
   { "guide": "Nguồn mới · yêu cầu · mở khóa gì · chờ gì. Khi nào chuyển từ rule sang model học từ nhãn." },
   { "h2": "4.4 Product solutions" },
   { "h3": "4.4.1 <Giải pháp 1>" },
-  { "guide": "Một mục mỗi giải pháp: 1–2 đoạn ngắn + swimlane (tools/swimlane_render.mjs) + bullets quy tắc." },
+  { "guide": "Một mục mỗi giải pháp: 1–2 đoạn ngắn + swimlane + bullets quy tắc." },
   { "h3": "4.4.2 <Giải pháp 2>" },
   { "guide": "Như trên." },
   { "h2": "4.5 Mức tự chủ AI và nguyên tắc an toàn" },

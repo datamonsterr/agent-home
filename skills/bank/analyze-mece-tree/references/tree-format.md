@@ -1,12 +1,12 @@
-# Tree JSON format (`tools/mece_tree_build.mjs`)
+# Tree JSON format
 
-`node ~/.orca/bots/product-owner/tools/mece_tree_build.mjs <tree.json> [out.xlsx]`
+The JSON holds the content of the workbook. `../SKILL.md` step 6 says how to build and check the .xlsx.
 
 Full example: `../templates/example-promo-abuse.json`. Only `tree` is required.
 
 ```jsonc
 {
-  "file": "Out.xlsx",                       // optional, else argv[2] or <tree>.xlsx
+  "file": "Out.xlsx",                       // optional, else <tree>.xlsx
   "title": "...", "purpose": "...", "scope": "...", "status": "Nháp", "updated": "30/11/2026", "owner": "...",
   "verdicts": [["Có bằng chứng cứng", "GREEN"], ["Chưa có bằng chứng cứng", "YELLOW"], ["Không phải gian lận", "GREY"]],
                                             // default: Trả lời được (có bằng chứng) / Chỉ có dấu hiệu / Chưa biết / Không phải vấn đề

@@ -1,8 +1,17 @@
-# Document spec format (`tools/docx_build.mjs`)
+# Document spec format
 
-`node ~/.orca/bots/product-owner/tools/docx_build.mjs <spec.json> <out.docx>`
+The spec describes the document. Build the .docx from it with python-docx, starting from a finished file in `../templates/`.
 
-A4, 2 cm margins, Times New Roman everywhere (Consolas only in `code`), orange house style (Heading 1 band F8CBAD + border, Heading 2 band FDF0E7 + orange bottom line, table header FBE5D6, kv labels FEF6F0), real Word styles Title / Heading 1–3, plain "•" bullets, header rows repeat, rows don't split, page number footer, Word TOC field over Heading 1–3 (pre-filled, updates on open). Rules: `SKILL.md` › House style. Check: `node ~/.orca/bots/product-owner/tools/docx_check.mjs <spec.json>`.
+`add_heading()` and `style='Heading 1'` fail on these templates with "no style with name". Pass the style object instead:
+
+```python
+styles = {s.name: s for s in doc.styles}
+doc.add_paragraph('1. Bối cảnh', style=styles['Heading 1'])
+```
+
+Run it with `uv run --no-project --with python-docx python build.py`.
+
+A4, 2 cm margins, Times New Roman everywhere (Consolas only in `code`), orange house style (Heading 1 band F8CBAD + border, Heading 2 band FDF0E7 + orange bottom line, table header FBE5D6, kv labels FEF6F0), real Word styles Title / Heading 1–3, plain "•" bullets, header rows repeat, rows don't split, page number footer, Word TOC field over Heading 1–3 (pre-filled, updates on open). Rules: `SKILL.md` › House style. Open the result and check it against them.
 
 ```jsonc
 {
@@ -24,6 +33,6 @@ A4, 2 cm margins, Times New Roman everywhere (Consolas only in `code`), orange h
 }
 ```
 
-Widths are percentages. `\n` in a cell = new paragraph. Check output: `python3 ~/.orca/bots/product-owner/tools/docx_outline.py <out.docx> [full]`.
+Widths are percentages. `\n` in a cell = new paragraph.
 
-Figures: render flows with `tools/swimlane_render.mjs` (SKILL.md › Swimlane diagrams) and insert with `image`. Widths are percentages of the text width.
+Figures: render flows to PNG (SKILL.md › Swimlane diagrams) and insert with `image`. Widths are percentages of the text width.

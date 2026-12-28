@@ -7,7 +7,7 @@ description: "Review a diff against requirements and standards, request independ
 
 For feedback on an existing review, clarify ambiguous requests, check the claims against the current code and tests, and explain disagreements with evidence. Apply valid changes one at a time and rerun the affected tests. Skip the full review unless requested.
 
-For an independent review, use `use-so-mcp` and the SO `pr-reviewer` profile. Give the reviewer the pinned base and head, scope, specification and verification evidence. Use [the reviewer checklist](code-reviewer.md) to rank findings by severity. Verify fixes against the same criteria and report unresolved risks.
+For an independent review, start a GOAT task (`task.create` with `role: "review"`). Give the reviewer the pinned base and head, scope, specification and verification evidence. Use [the reviewer checklist](code-reviewer.md) to rank findings by severity. Verify fixes against the same criteria and report unresolved risks.
 
 Two-axis review of the diff between `HEAD` and a fixed point the user supplies:
 
@@ -63,7 +63,7 @@ Each smell reads *what it is* → *how to fix*; match it against the diff:
 
 ### 4. Spawn both sub-agents in parallel
 
-For delegated reviews, submit independent SO reviews with `wait: false` and wait for both run IDs. When working alone, review each axis separately. Combine duplicate findings.
+For delegated reviews, create one GOAT task per review and wait for both. When working alone, review each axis separately. Combine duplicate findings.
 
 **Standards sub-agent prompt** should include:
 

@@ -1,5 +1,5 @@
 [Unit]
-Description=Remove idle agent build output, stale scratchpads and merged SO run worktrees
+Description=Remove idle agent build output and stale scratchpads
 
 [Service]
 Type=oneshot

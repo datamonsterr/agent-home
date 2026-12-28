@@ -1,8 +1,7 @@
 # shellcheck shell=bash
 # Host guards for many parallel agents: heavy/heavy-gate (cap concurrent builds and tests),
 # mem-guard (freeze heavy builds under memory pressure), cargo-target-prune (trim Rust
-# incremental caches) and disk-clean (hourly: idle build output, stale agent scratchpads,
-# merged SO run worktrees).
+# incremental caches) and disk-clean (hourly: idle build output, stale agent scratchpads).
 main() {
   place_file "$AH_ROOT/bin/heavy" "$AH_BIN_DIR/heavy" 0755
   place_file "$AH_ROOT/bin/heavy-gate" "$AH_BIN_DIR/heavy-gate" 0755
