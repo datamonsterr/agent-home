@@ -10,7 +10,6 @@ AGENT_UID=""
 AGENT_HOME=""
 AGENT_RUNTIME_DIR=""
 PROFILE=${PROFILE:-headless}
-DOTFILES_BRANCH=${DOTFILES_BRANCH:-}
 ENABLE_WARP_PROXY=${ENABLE_WARP_PROXY:-0}
 BOOTSTRAP_URL=https://raw.githubusercontent.com/datamonsterr/agent-home/main/bootstrap.sh
 BOOTSTRAP_TTY=${BOOTSTRAP_TTY:-/dev/tty}
@@ -20,23 +19,28 @@ warn() { printf 'warn: %s\n' "$*" >&2; }
 die()  { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 cleanup() {
-  if [ "${#_CLEANUP_FILES[@]}" -gt 0 ]; then
-    rm -f -- "${_CLEANUP_FILES[@]}"
-  fi
+  rm -f -- "${_CLEANUP_FILES[@]}"
 }
 
 has_tty() {
   (: <"$BOOTSTRAP_TTY") 2>/dev/null
 }
 
-record_failure() {
-  FAILED_STEPS+=("$1"$'\n'"    Retry: $2")
-  warn "step failed: $1"
+run_step() {
+  local label=$1 retry=$2 started=$SECONDS status=0
+  shift 2
+  "$@" || status=$?
+  log "$label took $((SECONDS - started))s (exit $status)"
+  if [ "$status" -ne 0 ]; then
+    FAILED_STEPS+=("$label"$'\n'"    Retry: $retry")
+    warn "step failed: $label"
+  fi
+  return "$status"
 }
 
 USER_SUDO_OPTIONS=()
 run_as_user() {
-  sudo "${USER_SUDO_OPTIONS[@]}" -u "$AGENT_USER" -H env -C "$AGENT_HOME" -u GH_TOKEN -u TAILSCALE_AUTHKEY \
+  sudo "${USER_SUDO_OPTIONS[@]}" -u "$AGENT_USER" -H env -C "${AGENT_WORK_DIR:-$AGENT_HOME}" -u GH_TOKEN -u TAILSCALE_AUTHKEY \
     HOME="$AGENT_HOME" \
     USER="$AGENT_USER" \
     LOGNAME="$AGENT_USER" \
@@ -50,7 +54,7 @@ require_prereqs() {
   [ "$(id -u)" -eq 0 ] || die "run bootstrap.sh as root (e.g. curl -fsSL ... | sudo bash)"
   local os_release=${BOOTSTRAP_OS_RELEASE:-/etc/os-release}
   [ -r "$os_release" ] || die "cannot read $os_release; Debian or Ubuntu is required"
-  local os_id os_like
+  local os_id os_like version
   os_id=$(awk -F= '$1=="ID"{gsub(/^"|"$/, "", $2); print $2}' "$os_release")
   os_like=$(awk -F= '$1=="ID_LIKE"{gsub(/^"|"$/, "", $2); print $2}' "$os_release")
   case "$os_id" in
@@ -62,21 +66,29 @@ require_prereqs() {
       esac
       ;;
   esac
+  if [ "$PROFILE" = laptop ]; then
+    version=$(awk -F= '$1=="VERSION_ID"{gsub(/^"|"$/, "", $2); print $2}' "$os_release")
+    [[ "$os_id:$version" == debian:13 ]] || die "the laptop profile requires Debian 13"
+    has_tty || die "the laptop dotfiles installer requires a terminal"
+  fi
   local systemd_dir=${BOOTSTRAP_SYSTEMD_DIR:-/run/systemd/system}
   if [ ! -d "$systemd_dir" ] || ! command -v systemctl >/dev/null 2>&1; then
     die "systemd is required"
   fi
 
+}
+
+install_base_packages() {
   local -a missing=()
   local package
-  for package in ca-certificates curl git sudo jq gettext-base shellcheck python3 xz-utils unzip; do
+  for package in ca-certificates curl git sudo jq gettext-base shellcheck python3 xz-utils unzip dbus-user-session; do
     if ! dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null | grep -qx installed; then
       missing+=("$package")
     fi
   done
   if [ "${#missing[@]}" -gt 0 ]; then
     log "Installing base packages"
-    apt-get update -qq
+    apt-get update -qq || return
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"
   fi
 }
@@ -84,9 +96,9 @@ require_prereqs() {
 setup_tailscale() {
   log "Setting up Tailscale"
   if ! command -v tailscale >/dev/null 2>&1; then
-    curl -fsSL https://tailscale.com/install.sh | sh
+    curl -fsSL https://tailscale.com/install.sh | sh || return
   fi
-  systemctl enable --now tailscaled
+  systemctl enable --now tailscaled || return
 
   local state
   state=$(tailscale status --json 2>/dev/null | jq -r '.BackendState // ""' 2>/dev/null || true)
@@ -97,29 +109,30 @@ setup_tailscale() {
 
   if [ -n "${TAILSCALE_AUTHKEY:-}" ]; then
     local key_file rc=0
-    key_file=$(umask 077 && mktemp)
+    key_file=$(umask 077 && mktemp) || return
     _CLEANUP_FILES+=("$key_file")
-    chmod 600 "$key_file"
-    printf '%s\n' "$TAILSCALE_AUTHKEY" >"$key_file"
-    tailscale up --ssh --auth-key="file:$key_file" || rc=$?
+    printf '%s\n' "$TAILSCALE_AUTHKEY" >"$key_file" || return
+    tailscale up --ssh --auth-key="file:$key_file" >/dev/null 2>&1 || rc=$?
     rm -f -- "$key_file"
-    [ "$rc" -eq 0 ] || die "tailscale up failed"
+    if [ "$rc" -ne 0 ]; then warn "Tailscale login with TAILSCALE_AUTHKEY failed"; return "$rc"; fi
   else
     if ! has_tty; then
-      die "no tty available for Tailscale login; rerun with TAILSCALE_AUTHKEY=... or run: sudo tailscale up --ssh"
+      warn "no tty available for Tailscale login; set TAILSCALE_AUTHKEY or run sudo tailscale up --ssh"
+      return 1
     fi
     tailscale up --ssh <"$BOOTSTRAP_TTY"
   fi
 }
 
 select_user() {
-  AGENT_USER=${AGENT_USER:-${SUDO_USER:-}}
+  if [ -z "$AGENT_USER" ] && [ "${SUDO_USER:-root}" != root ]; then AGENT_USER=$SUDO_USER; fi
   if [ "$PROFILE" = laptop ]; then
     if [ -z "$AGENT_USER" ] || ! id -u "$AGENT_USER" >/dev/null 2>&1; then
       die "laptop requires SUDO_USER or AGENT_USER to name an existing user"
     fi
   fi
   AGENT_USER=${AGENT_USER:-agent}
+  case "$AGENT_USER" in ''|-*|*[!a-zA-Z0-9_.-]*) die "invalid AGENT_USER" ;; esac
   [ "$(id -u "$AGENT_USER" 2>/dev/null || :)" != 0 ] || die "AGENT_USER must not be root"
   [ "$AGENT_USER" != root ] || die "AGENT_USER must not be root"
 }
@@ -127,22 +140,22 @@ select_user() {
 setup_user() {
   log "Configuring user $AGENT_USER"
   if ! id -u "$AGENT_USER" >/dev/null 2>&1; then
-    useradd -m -s /bin/bash "$AGENT_USER"
+    useradd -m -s /bin/bash "$AGENT_USER" || return
   fi
-  usermod -aG sudo "$AGENT_USER"
-  loginctl enable-linger "$AGENT_USER"
-
-  AGENT_UID=$(id -u "$AGENT_USER")
-  AGENT_HOME=$(getent passwd "$AGENT_USER" | cut -d: -f6)
-  [ -n "$AGENT_HOME" ] || die "could not resolve home directory for $AGENT_USER"
+  AGENT_UID=$(id -u "$AGENT_USER") || return
+  AGENT_HOME=$(getent passwd "$AGENT_USER" | cut -d: -f6) || return
+  [ -d "$AGENT_HOME" ] || { warn "no home directory for $AGENT_USER"; AGENT_HOME=''; return 1; }
   AGENT_RUNTIME_DIR="${BOOTSTRAP_RUN_USER_BASE:-/run/user}/$AGENT_UID"
+  usermod -aG sudo "$AGENT_USER" || return
+  loginctl enable-linger "$AGENT_USER" || return
 
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     [ -S "$AGENT_RUNTIME_DIR/bus" ] && break
     sleep 0.5
   done
   if [ ! -S "$AGENT_RUNTIME_DIR/bus" ]; then
-    warn "systemd user bus not found at $AGENT_RUNTIME_DIR/bus yet; continuing"
+    warn "systemd user bus not found at $AGENT_RUNTIME_DIR/bus"
+    return 1
   fi
 }
 
@@ -165,7 +178,10 @@ setup_gh() {
 
   if ! run_as_user gh auth status >/dev/null 2>&1; then
     if [ -n "${GH_TOKEN:-}" ]; then
-      printf '%s\n' "$GH_TOKEN" | run_as_user gh auth login --with-token || return
+      if ! printf '%s\n' "$GH_TOKEN" | run_as_user gh auth login -h github.com --with-token >/dev/null 2>&1; then
+        warn "GitHub login with GH_TOKEN failed"
+        return 1
+      fi
     else
       if ! has_tty; then
         warn "GitHub login requires GH_TOKEN or a terminal"
@@ -184,6 +200,14 @@ setup_gh() {
 sync_repo() {
   local name=$1 branch=$2 url=$3 dir="$AGENT_HOME/$1" current status
   log "Syncing $name ($branch)"
+  case "$url" in
+    https://*|http://*)
+      local authority=${url#*://}
+      if [[ ${authority%%/*} == *@* ]]; then
+        warn "use GitHub CLI or a Git credential helper for repository credentials"
+        return 1
+      fi ;;
+  esac
   if [ -e "$dir/.git" ]; then
     current=$(run_as_user git -C "$dir" branch --show-current) || return
     if [ "$current" != "$branch" ]; then
@@ -197,7 +221,7 @@ sync_repo() {
     fi
     run_as_user GIT_TERMINAL_PROMPT=0 git -C "$dir" pull --ff-only origin "$branch"
   else
-    run_as_user GIT_TERMINAL_PROMPT=0 git clone --branch "$branch" -- "$url" "$dir"
+    run_as_user GIT_TERMINAL_PROMPT=0 git clone --no-local --branch "$branch" -- "$url" "$dir"
   fi
 }
 
@@ -217,11 +241,17 @@ sync_dotfiles() {
 }
 
 run_dotfiles_install() (
-  log "Running dotfiles install as root"
+  local dir="$AGENT_HOME/dotfiles"
   unset GH_TOKEN TAILSCALE_AUTHKEY GOAT_JOIN_CODE
-  export AGENT_USER ENABLE_WARP_PROXY
-  export NON_INTERACTIVE=1
-  bash "$AGENT_HOME/dotfiles/install.sh" --profile "$PROFILE"
+  if [ "$PROFILE" = laptop ]; then
+    log "Running dotfiles install as $AGENT_USER"
+    AGENT_WORK_DIR="$dir" run_as_user bash "$dir/install.sh" <"$BOOTSTRAP_TTY"
+  else
+    log "Running dotfiles install as root"
+    cd -- "$dir" || return
+    AGENT_USER="$AGENT_USER" DOTFILES_DIR="$dir" DOTFILES_BRANCH="$DOTFILES_BRANCH" \
+      NON_INTERACTIVE=1 ENABLE_WARP_PROXY="$ENABLE_WARP_PROXY" bash "$dir/install.sh"
+  fi
 )
 
 install_agent_env() {
@@ -242,8 +272,7 @@ install_agent_env() {
 }
 
 run_agent_home_setup() {
-  USER_SUDO_OPTIONS=()
-  if [ -n "${GOAT_JOIN_CODE:-}" ]; then USER_SUDO_OPTIONS+=(--preserve-env=GOAT_JOIN_CODE); fi
+  local -a USER_SUDO_OPTIONS=(--preserve-env=GOAT_JOIN_CODE)
   log "Running agent-home setup as $AGENT_USER"
   GOAT_JOIN_CODE="${GOAT_JOIN_CODE:-}" run_as_user "$AGENT_HOME/agent-home/setup.sh" --profile "$PROFILE"
 }
@@ -275,6 +304,7 @@ print_summary() {
   printf '  codex login\n'
   printf '  agy\n'
   printf '  opencode auth login\n'
+  printf '\nPair GOAT 2 from the GOAT app if this machine is still unpaired.\n'
   printf '\nVerify setup:\n'
   printf '  cd ~/agent-home && ./setup.sh --profile %s --verify\n' "$PROFILE"
 }
@@ -292,40 +322,45 @@ main() {
     shift
   done
   case "$PROFILE" in
-    headless) DOTFILES_BRANCH=${DOTFILES_BRANCH:-headless} ;;
-    laptop) DOTFILES_BRANCH=${DOTFILES_BRANCH:-main} ;;
+    headless) DOTFILES_BRANCH=headless ;;
+    laptop) DOTFILES_BRANCH=main ;;
     *) die "profile must be headless or laptop" ;;
   esac
   case "$ENABLE_WARP_PROXY" in 0|1) ;; *) die "ENABLE_WARP_PROXY must be 0 or 1" ;; esac
 
-  # Keep relative .env paths relative to the caller across user and repo changes.
   if [[ ${AGENT_ENV_FILE:-} != /* && -n ${AGENT_ENV_FILE:-} ]]; then AGENT_ENV_FILE=$PWD/$AGENT_ENV_FILE; fi
   cd /
-  select_user
   require_prereqs
-  setup_tailscale
-  setup_user
+  select_user
 
-  local bootstrap_retry dotfiles_retry setup_retry agent_home_ready=0
-  bootstrap_retry="curl -fsSL $BOOTSTRAP_URL | sudo --preserve-env=AGENT_USER,AGENT_ENV_FILE,DOTFILES_REPO,DOTFILES_BRANCH,GH_TOKEN,TAILSCALE_AUTHKEY,ENABLE_WARP_PROXY,BESZEL_KEY,BESZEL_TOKEN,BESZEL_HUB_URL,GOAT_JOIN_CODE bash -s -- --profile $PROFILE"
-  printf -v dotfiles_retry 'sudo --preserve-env=BESZEL_KEY,BESZEL_TOKEN,BESZEL_HUB_URL env AGENT_USER=%q NON_INTERACTIVE=1 ENABLE_WARP_PROXY=%q bash %q --profile %q' \
-    "$AGENT_USER" "$ENABLE_WARP_PROXY" "$AGENT_HOME/dotfiles/install.sh" "$PROFILE"
-  printf -v setup_retry 'sudo -Hu %q --preserve-env=GOAT_JOIN_CODE env XDG_RUNTIME_DIR=%q DBUS_SESSION_BUS_ADDRESS=%q %q --profile %q' \
-    "$AGENT_USER" "$AGENT_RUNTIME_DIR" "unix:path=$AGENT_RUNTIME_DIR/bus" "$AGENT_HOME/agent-home/setup.sh" "$PROFILE"
-  setup_gh || record_failure "GitHub CLI" "$bootstrap_retry"
-  if sync_repo agent-home main "${AGENT_HOME_REPO:-https://github.com/datamonsterr/agent-home.git}"; then
-    agent_home_ready=1
-  else
-    record_failure "agent-home checkout" "$bootstrap_retry"
-  fi
-  if sync_dotfiles; then
-    run_dotfiles_install || record_failure "dotfiles install" "$dotfiles_retry"
-  else
-    record_failure "dotfiles checkout" "$bootstrap_retry"
-  fi
-  if [ "$agent_home_ready" = 1 ]; then
-    install_agent_env || record_failure "agent-home .env install" "$bootstrap_retry"
-    run_agent_home_setup || record_failure "agent-home setup" "$setup_retry"
+  local bootstrap_retry dotfiles_retry setup_retry
+  bootstrap_retry="curl -fsSL $BOOTSTRAP_URL | sudo --preserve-env=AGENT_USER,AGENT_ENV_FILE,AGENT_HOME_REPO,DOTFILES_REPO,GH_TOKEN,TAILSCALE_AUTHKEY,ENABLE_WARP_PROXY,GOAT_JOIN_CODE bash -s -- --profile $PROFILE"
+  run_step "base packages" "$bootstrap_retry" install_base_packages || :
+  run_step "Tailscale" "$bootstrap_retry" setup_tailscale || :
+  run_step "user and linger" "$bootstrap_retry" setup_user || :
+  if [ -n "$AGENT_HOME" ]; then
+    if [ "$PROFILE" = headless ]; then
+      # shellcheck disable=SC2016
+      printf -v dotfiles_retry 'sudo env AGENT_USER=%q DOTFILES_DIR=%q DOTFILES_BRANCH=headless NON_INTERACTIVE=1 ENABLE_WARP_PROXY=%q bash -c %q' \
+        "$AGENT_USER" "$AGENT_HOME/dotfiles" "$ENABLE_WARP_PROXY" 'cd -- "$DOTFILES_DIR" && exec bash ./install.sh'
+    else
+      printf -v dotfiles_retry 'sudo -Hu %q env -C %q bash ./install.sh </dev/tty' "$AGENT_USER" "$AGENT_HOME/dotfiles"
+    fi
+    printf -v setup_retry 'sudo --preserve-env=GOAT_JOIN_CODE -Hu %q env XDG_RUNTIME_DIR=%q DBUS_SESSION_BUS_ADDRESS=%q %q --profile %q' \
+      "$AGENT_USER" "$AGENT_RUNTIME_DIR" "unix:path=$AGENT_RUNTIME_DIR/bus" "$AGENT_HOME/agent-home/setup.sh" "$PROFILE"
+    run_step "GitHub CLI" "$bootstrap_retry" setup_gh || :
+    local agent_home_ready=0
+    if run_step "agent-home checkout" "$bootstrap_retry" sync_repo agent-home main \
+      "${AGENT_HOME_REPO:-https://github.com/datamonsterr/agent-home.git}"; then
+      agent_home_ready=1
+    fi
+    if run_step "dotfiles checkout" "$bootstrap_retry" sync_dotfiles; then
+      run_step "dotfiles install" "$dotfiles_retry" run_dotfiles_install || :
+    fi
+    if [ "$agent_home_ready" = 1 ]; then
+      run_step "agent-home .env install" "$bootstrap_retry" install_agent_env || :
+      run_step "agent-home setup" "$setup_retry" run_agent_home_setup || :
+    fi
   fi
   print_summary
   [ "${#FAILED_STEPS[@]}" -eq 0 ]

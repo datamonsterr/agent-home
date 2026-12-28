@@ -85,6 +85,12 @@ EOF
 #!/usr/bin/env bash
 printf 'apt-get %s\n' "$*" >>"$TEST_ARGV_LOG"
 printf 'apt-get %s\n' "$1" >>"$TEST_LOG"
+[ ! -f "$TEST_STATE/fail_apt" ]
+EOF
+
+  cat >"$STUBS/dpkg-query" <<'EOF'
+#!/usr/bin/env bash
+[ -f "$TEST_STATE/fail_apt" ] || printf 'installed\n'
 EOF
 
   cat >"$STUBS/dpkg" <<'EOF'
@@ -158,7 +164,7 @@ case "${1:-} ${2:-}" in
     printf 'gh auth setup-git\n' >>"$TEST_LOG"
     ;;
   "api user")
-    printf '{"login":"octocat"}\n'
+    printf 'example-user\n'
     ;;
   *)
     exit 1
@@ -170,13 +176,14 @@ EOF
 #!/usr/bin/env bash
 printf 'git %s\n' "$*" >>"$TEST_ARGV_LOG"
 if [ "${1:-}" = "clone" ]; then
-  printf 'git clone %s\n' "$*" >>"$TEST_LOG"
+  printf 'git %s\n' "$*" >>"$TEST_LOG"
   # Last argument is destination directory
   dest=${*: -1}
   if [[ "$dest" == */dotfiles ]] && [ -f "$TEST_STATE/no_dotfiles" ]; then
     exit 1
   fi
   mkdir -p "$dest/.git"
+  printf '%s\n' "$4" >"$dest/.git/fixture-branch"
   if [[ "$dest" == */agent-home ]]; then
     cat >"$dest/setup.sh" <<'SETUP'
 #!/usr/bin/env bash
@@ -192,14 +199,27 @@ SETUP
   elif [[ "$dest" == */dotfiles ]]; then
     cat >"$dest/install.sh" <<'DFINSTALL'
 #!/usr/bin/env bash
+set -eu
+test "$#" -eq 0
+test "$PWD" = "$TEST_USER_HOME/dotfiles"
 printf 'dotfiles/install.sh\n' >>"$TEST_LOG"
+printf '%s\n' "${TEST_SUDO_USER:-root}" >"$TEST_STATE/dotfiles_user"
+if [ -n "${TEST_SUDO_USER:-}" ]; then
+  read -r input
+  printf '%s\n' "$input" >"$TEST_STATE/dotfiles_stdin"
+fi
 printf 'AGENT_USER=%s\nDOTFILES_DIR=%s\nDOTFILES_BRANCH=%s\nNON_INTERACTIVE=%s\nENABLE_WARP_PROXY=%s\n' \
   "${AGENT_USER:-}" "${DOTFILES_DIR:-}" "${DOTFILES_BRANCH:-}" "${NON_INTERACTIVE:-}" "${ENABLE_WARP_PROXY:-}" \
   >"$TEST_STATE/dotfiles_env"
 DFINSTALL
     chmod +x "$dest/install.sh"
   fi
+elif [ "${1:-}" = "-C" ] && [ "${3:-}" = "branch" ]; then
+  cat "$2/.git/fixture-branch"
+elif [ "${1:-}" = "--no-optional-locks" ] && [ "${4:-}" = "status" ]; then
+  [ ! -f "$3/.git/fixture-dirty" ] || printf '?? local-change\n'
 elif [ "${1:-}" = "-C" ] && [ "${3:-}" = "pull" ]; then
+  test "$4" = --ff-only
   printf 'git pull %s\n' "$2" >>"$TEST_LOG"
 else
   exit 1
@@ -212,8 +232,8 @@ printf 'sudo %s\n' "$*" >>"$TEST_ARGV_LOG"
 # Strip -u <user> and -H, then execute the rest.
 while [ $# -gt 0 ]; do
   case "$1" in
-    -u) shift 2 ;;
-    -H) shift ;;
+    -u) export TEST_SUDO_USER="$2"; shift 2 ;;
+    -H|--preserve-env=GOAT_JOIN_CODE) shift ;;
     *) break ;;
   esac
 done
@@ -234,7 +254,6 @@ run_bootstrap() {
     BOOTSTRAP_OS_RELEASE="$WORK/os-release" \
     BOOTSTRAP_SYSTEMD_DIR="$SYS_DIR" \
     BOOTSTRAP_RUN_USER_BASE="$RUN_USER_BASE" \
-    BOOTSTRAP_GH_BIN="$STUBS/gh" \
     BOOTSTRAP_APT_KEYRINGS="$APT_KEYRINGS" \
     BOOTSTRAP_APT_SOURCES="$APT_SOURCES" \
     BOOTSTRAP_TTY="/nonexistent" \
@@ -253,7 +272,7 @@ test_order_and_secrets() {
   local ts_secret='fixture-ts-authkey-secret-value'
   local gh_secret='fixture-gh-token-secret-value'
   local out
-  out=$(run_bootstrap TAILSCALE_AUTHKEY="$ts_secret" GH_TOKEN="$gh_secret" 2>&1) \
+  out=$(run_bootstrap SUDO_USER=root TAILSCALE_AUTHKEY="$ts_secret" GH_TOKEN="$gh_secret" 2>&1) \
     || { printf '%s\n' "$out" >&2; fail "bootstrap failed in order_and_secrets"; }
 
   # Secrets must never appear in argv logs or output.
@@ -284,6 +303,7 @@ test_order_and_secrets() {
   [ "$gh_line" -lt "$clone_line" ] || fail "gh auth login did not run before git clone"
 
   # Step 6 dotfiles/install.sh env contract.
+  grep -Fxq root "$STATE/dotfiles_user" || fail "headless dotfiles installer must run as root"
   grep -Fxq 'AGENT_USER=agent' "$STATE/dotfiles_env" || fail "dotfiles missing AGENT_USER"
   grep -Fxq "DOTFILES_DIR=$USER_HOME/dotfiles" "$STATE/dotfiles_env" || fail "dotfiles missing DOTFILES_DIR"
   grep -Fxq 'DOTFILES_BRANCH=headless' "$STATE/dotfiles_env" || fail "dotfiles missing DOTFILES_BRANCH"
@@ -291,7 +311,7 @@ test_order_and_secrets() {
   grep -Fxq 'ENABLE_WARP_PROXY=0' "$STATE/dotfiles_env" || fail "dotfiles missing ENABLE_WARP_PROXY=0"
 
   # Step 7 agent-home setup.sh env, cwd, and args.
-  grep -Fxq 'setup.sh ' "$LOG" || fail "setup.sh not invoked with the default components"
+  grep -Fxq 'setup.sh --profile headless' "$LOG" || fail "setup.sh not invoked with the default components"
   grep -Fxq "HOME=$USER_HOME" "$STATE/setup_env" || fail "setup.sh missing HOME"
   grep -Fxq "PWD=$USER_HOME" "$STATE/setup_env" || fail "setup.sh did not run with cwd=$USER_HOME"
   grep -Fxq "XDG_RUNTIME_DIR=$RUN_USER_BASE/1001" "$STATE/setup_env" || fail "setup.sh missing XDG_RUNTIME_DIR"
@@ -303,7 +323,7 @@ test_order_and_secrets() {
   # Step 8 summary contents.
   grep -Fq 'ssh agent@example.invalid' <<<"$out" || fail "summary missing ssh command"
   grep -Fq 'codex login' <<<"$out" || fail "summary missing codex login"
-  grep -Fq './setup.sh --verify' <<<"$out" || fail "summary missing verify command"
+  grep -Fq './setup.sh --profile headless --verify' <<<"$out" || fail "summary missing verify command"
 
   pass "order, secrets redaction/cleanup, env contracts, and summary"
 }
@@ -313,6 +333,8 @@ test_rerun_skips_login() {
   setup_env rerun
   touch "$STATE/user_exists" "$STATE/ts_running" "$STATE/gh_authed"
   mkdir -p "$USER_HOME/agent-home/.git" "$USER_HOME/dotfiles/.git"
+  printf 'main\n' >"$USER_HOME/agent-home/.git/fixture-branch"
+  printf 'headless\n' >"$USER_HOME/dotfiles/.git/fixture-branch"
   cat >"$USER_HOME/agent-home/setup.sh" <<'EOF'
 #!/usr/bin/env bash
 printf 'setup.sh %s\n' "$*" >>"$TEST_LOG"
@@ -340,11 +362,13 @@ EOF
 test_missing_dotfiles_continues() {
   setup_env missing_dotfiles
   touch "$STATE/ts_running" "$STATE/gh_authed" "$STATE/no_dotfiles"
-  local out
-  out=$(run_bootstrap 2>&1) || { printf '%s\n' "$out" >&2; fail "bootstrap failed when dotfiles missing"; }
+  local out rc=0
+  out=$(run_bootstrap 2>&1) || rc=$?
 
-  grep -Fq 'continuing with agent-home only' <<<"$out" || fail "missing warning for inaccessible dotfiles repo"
-  grep -Fxq 'setup.sh ' "$LOG" || fail "agent-home setup did not run when dotfiles missing"
+  [ "$rc" -ne 0 ] || fail "bootstrap succeeded despite missing dotfiles"
+  grep -Fq 'step failed: dotfiles checkout' <<<"$out" || fail "missing warning for inaccessible dotfiles repo"
+  grep -Fq 'Retry: curl' <<<"$out" || fail "missing retry for inaccessible dotfiles repo"
+  grep -Fxq 'setup.sh --profile headless' "$LOG" || fail "agent-home setup did not run when dotfiles missing"
   ! grep -Fq 'dotfiles/install.sh' "$LOG" || fail "dotfiles/install.sh ran despite missing dotfiles"
   grep -Fq 'Bootstrap summary' <<<"$out" || fail "summary not printed when dotfiles missing"
 
@@ -354,7 +378,7 @@ test_missing_dotfiles_continues() {
 # 4. Failed step 7 still prints the summary and exits non-zero.
 test_failed_step7_prints_summary() {
   setup_env fail_step7
-  touch "$STATE/ts_running" "$STATE/gh_authed" "$STATE/fail_setup"
+  touch "$STATE/ts_running" "$STATE/gh_authed" "$STATE/fail_setup" "$STATE/fail_apt"
   local out rc=0
   out=$(run_bootstrap 2>&1) || rc=$?
 
@@ -362,6 +386,9 @@ test_failed_step7_prints_summary() {
   grep -Fq 'Bootstrap summary' <<<"$out" || fail "summary not printed after step 7 failure"
   grep -Fq 'Failed steps:' <<<"$out" || fail "summary did not list Failed steps"
   grep -Fq 'agent-home setup' <<<"$out" || fail "summary did not name failed agent-home setup step"
+  grep -Fxq '  - base packages' <<<"$out" || fail "summary did not list base package failure"
+  grep -Fxq '  - agent-home setup' <<<"$out" || fail "summary did not list agent-home setup failure"
+  [ "$(grep -c '    Retry: ' <<<"$out")" = 2 ] || fail "summary did not print both retry commands"
 
   pass "failed step 7 continues to summary and exits non-zero"
 }
@@ -378,9 +405,43 @@ test_no_tty_fails_clearly() {
   pass "no tty without TAILSCALE_AUTHKEY prints next command and fails"
 }
 
+test_laptop() {
+  setup_env laptop
+  touch "$STATE/user_exists" "$STATE/ts_running" "$STATE/gh_authed"
+  printf 'ID=debian\nVERSION_ID="13"\n' >"$WORK/os-release"
+  printf 'fixture-terminal-input\n' >"$WORK/tty"
+  local out
+  out=$(run_bootstrap PROFILE=laptop BOOTSTRAP_TTY="$WORK/tty" SUDO_USER=agent 2>&1) \
+    || { printf '%s\n' "$out" >&2; fail "laptop bootstrap fixture failed"; }
+  grep -Fq "git clone --no-local --branch main -- https://github.com/example-user/dotfiles.git" "$LOG" || { cat "$LOG" >&2; fail "laptop dotfiles must use main"; }
+  grep -Fxq agent "$STATE/dotfiles_user" || fail "laptop dotfiles installer must run as the user"
+  grep -Fxq fixture-terminal-input "$STATE/dotfiles_stdin" || fail "laptop dotfiles installer did not receive terminal input"
+  grep -Fxq 'setup.sh --profile laptop' "$LOG" || fail "laptop agent setup did not receive its profile"
+  pass "laptop installer gets the main branch, user, terminal input and zero arguments"
+}
+
+test_env_install() {
+  setup_env agent_env
+  touch "$STATE/ts_running" "$STATE/gh_authed"
+  local src="$WORK/private-env" dest="$USER_HOME/agent-home/.env" out
+  printf 'CONTEXT7_API_KEY=fixture-private-value\n' >"$src"
+  cp "$src" "$WORK/expected-env"
+  out=$(run_bootstrap AGENT_ENV_FILE="$src" 2>&1) || fail "private env install failed"
+  [ "$(stat -c %a "$dest")" = 600 ] || fail "private env must use mode 600"
+  cmp "$WORK/expected-env" "$dest" || fail "private env copy differs from source"
+  ! grep -Fq fixture-private-value <<<"$out" || fail "private env value leaked to output"
+  printf 'CONTEXT7_API_KEY=fixture-new-value\n' >"$src"
+  out=$(run_bootstrap AGENT_ENV_FILE="$src" 2>&1) || fail "private env rerun failed"
+  cmp "$WORK/expected-env" "$dest" || fail "private env changed on rerun"
+  ! grep -Fq fixture-new-value <<<"$out" || fail "new private env value leaked to output"
+  pass "private env copy uses mode 600 and survives a rerun"
+}
+
 test_order_and_secrets
 test_rerun_skips_login
 test_missing_dotfiles_continues
 test_failed_step7_prints_summary
 test_no_tty_fails_clearly
+test_laptop
+test_env_install
 echo "ALL BOOTSTRAP TESTS PASSED"
