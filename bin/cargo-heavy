@@ -13,7 +13,7 @@
 # `run` and `xtask` pass through on purpose: they may run for a long time and hold a slot;
 # cargo invocations they start get their own slot through this shim.
 
-REAL=(exec -a cargo "$HOME/.cargo/bin/rustup")
+REAL=(exec -a cargo "${CARGO_HOME:-$HOME/.cargo}/bin/rustup")
 
 # sccache in client-side mode: rustc runs in this
 # process tree, so heavy's memory cap applies; sccache.service only serves the cache.

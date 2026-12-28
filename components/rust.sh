@@ -12,7 +12,7 @@ install_cargo() (
   if [ "$DRY_RUN" != 1 ]; then tmp=$(mktemp -d) || return; trap 'rm -rf -- "$tmp"' EXIT; fi
   download_verified "https://static.rust-lang.org/rustup/archive/1.29.0/$target/rustup-init" "$tmp/rustup-init" "$digest" || { warn 'cannot download or verify rustup'; return 1; }
   run chmod 0700 "$tmp/rustup-init" || return
-  run_install "$tmp/rustup-init" -y --no-modify-path
+  run_install env RUSTUP_INIT_SKIP_PATH_CHECK=yes "$tmp/rustup-init" -y --no-modify-path
 )
 
 main() {

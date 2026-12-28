@@ -103,10 +103,7 @@ for c in "${selected[@]}"; do
   status=$?
   set -e
   log "finished component: $c ($((SECONDS - started))s)"
-  if [ "$status" -ne 0 ]; then
-    failed+=("$c")
-    if [ "$c" = prereqs ]; then break; fi
-  fi
+  if [ "$status" -ne 0 ]; then failed+=("$c"); fi
 done
 if [ "${#failed[@]}" -gt 0 ]; then
   printf 'Failed components:\n' >&2

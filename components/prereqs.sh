@@ -1,7 +1,7 @@
 # shellcheck shell=bash
-# Base tools every other component needs (git, curl, jq, envsubst, node, pnpm, bun).
+# Base tools every other component needs (git, curl, jq, envsubst, node, pnpm, bun, gh).
 install_node() {
-  install_mise
+  install_mise || return
   run_install mise use -g node@24.23.0
 }
 

@@ -6,7 +6,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 sandbox=$(mktemp -d)
 trap 'rm -rf "$sandbox"' EXIT
 export HOME=$sandbox/home XDG_CONFIG_HOME=$sandbox/home/.config XDG_DATA_HOME=$sandbox/home/.local/share
-export AH_SRC_DIR=$HOME/dev AH_BIN_DIR=$HOME/.local/bin TMPDIR=$sandbox/tmp
+export AH_BIN_DIR=$HOME/.local/bin TMPDIR=$sandbox/tmp
 unset CODEX_HOME CLAUDE_CONFIG_DIR OPENCODE_CONFIG_DIR SKILL_LIBRARY
 mkdir -p "$HOME" "$TMPDIR" "$sandbox/stubs"
 M=$root/manifest/tools.json

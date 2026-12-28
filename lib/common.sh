@@ -388,9 +388,12 @@ load_env() {
     [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]] && continue
     [[ "$line" == *=* ]] || die 'expected KEY=VALUE in .env'
     k=${line%%=*}
+    case "$k" in
+      TTS_SERVER_REPO|TTS_SERVER_REF|ZAI_API_KEY) warn "ignoring retired variable $k in .env"; continue ;;
+    esac
     case " $AH_SECRET_VARS $AH_SETUP_OPTIONS " in
       *" $k "*) ;;
-      *) warn 'ignoring unsupported variable in .env (see .env.example)'; continue ;;
+      *) die 'unsupported variable in .env (see .env.example)' ;;
     esac
     [[ "$k" =~ ^[A-Z_][A-Z0-9_]*$ ]] || die 'invalid variable name in .env'
     [ -n "${!k+x}" ] && continue

@@ -8,7 +8,8 @@ goat_download() {
 }
 
 goat_desktop_entry() {
-  local launch=$1 icon=$2 entry=$tmp/goat2-desktop.desktop
+  local launch=$1 icon=$2 entry=$XDG_DATA_HOME/applications/goat2-desktop.desktop
+  if [ -e "$entry" ] || [ -L "$entry" ] || keep_config_directory_symlink "$entry"; then return 0; fi
   local exec_path=${launch//\\/\\\\\\\\}
   exec_path=${exec_path//\"/\\\\\"}
   exec_path=${exec_path//\$/\\\\\$}
@@ -16,26 +17,33 @@ goat_desktop_entry() {
   exec_path=${exec_path//%/%%}
   icon=${icon//\\/\\\\}
   printf '[Desktop Entry]\nType=Application\nName=GOAT 2\nExec="%s" %%U\nIcon=%s\nTerminal=false\nCategories=Development;Utility;\nMimeType=x-scheme-handler/goat2;\n' \
-    "$exec_path" "$icon" >"$entry"
-  place_config_file "$entry" "$XDG_DATA_HOME/applications/goat2-desktop.desktop"
+    "$exec_path" "$icon" >"$tmp/goat2-desktop.desktop"
+  mkdir -p -- "${entry%/*}"
+  install -m 0644 -- "$tmp/goat2-desktop.desktop" "$entry"
 }
 
 main() (
   local repo=https://github.com/goat-si/goat2-releases
   local tmp tag release arch asset cli desktop="$HOME/.local/opt/goat2"
+  if [ "$DRY_RUN" = 1 ]; then log "would install verified GOAT 2 ($PROFILE) if missing"; return 0; fi
   if [ "$PROFILE" = headless ]; then
-    if have goat2-host; then ok "GOAT 2 host already installed"; return 0; fi
-  elif cli=$(command -v goat2) && cli=$(readlink -f "$cli") &&
+    if have goat2-host || [ -e "$HOME/.local/share/goat2-host/current" ]; then
+      install_env systemctl --user is-active --quiet goat2-host.service ||
+        die "existing GOAT 2 host service is inactive; inspect it with systemctl --user status goat2-host.service"
+      ok "GOAT 2 host already installed"
+      return 0
+    fi
+  elif [ ! -x "$desktop/goat2-desktop.sh" ] && cli=$(command -v goat2) && cli=$(readlink -f "$cli") &&
     [[ "$cli" == */resources/bin/goat2 ]] && [ -x "${cli%/resources/bin/goat2}/goat2-desktop" ]; then
     ok "GOAT 2 desktop already installed"
     return 0
   fi
 
-  if [ "$DRY_RUN" = 1 ]; then log "would install verified GOAT 2 ($PROFILE)"; return 0; fi
   tmp=$(mktemp -d)
   trap 'rm -rf -- "$tmp"' EXIT
   if [ "$PROFILE" = laptop ] && [ -x "$desktop/goat2-desktop.sh" ]; then
     goat_desktop_entry "$desktop/goat2-desktop.sh" "$desktop/icon.png"
+    mkdir -p -- "$HOME/.goat2"
     return
   fi
   if [ "$PROFILE" = headless ]; then
@@ -79,5 +87,6 @@ main() (
     mv -T --no-clobber -- "$staging" "$desktop"
     [ ! -d "$staging" ] || die "$desktop already exists"
     goat_desktop_entry "$desktop/goat2-desktop.sh" "$desktop/icon.png"
+    mkdir -p -- "$HOME/.goat2"
   fi
 )
