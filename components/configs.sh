@@ -7,7 +7,6 @@ main() {
   place_file "$AH_ROOT/bin/heavy-gate" "$AH_BIN_DIR/heavy-gate" 0755
   # Claude Code
   configure_claude_settings "$c/claude"
-  place_once "$c/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
   # Codex
   place_once "$c/codex/config.toml.tmpl" "${CODEX_HOME:-$HOME/.codex}/config.toml" 0600
   configure_codex_hooks "${CODEX_HOME:-$HOME/.codex}/hooks.json"
@@ -20,7 +19,27 @@ main() {
   done
   # Antigravity CLI (agy)
   merge_json "$c/agy/settings.json.tmpl" "$HOME/.gemini/antigravity-cli/settings.json"
-  place_once "$c/agy/GEMINI.md" "$HOME/.gemini/GEMINI.md"
+  # One instruction file for every harness
+  link_instructions "$HOME/.claude/CLAUDE.md"
+  link_instructions "${CODEX_HOME:-$HOME/.codex}/AGENTS.md"
+  link_instructions "$opencode/AGENTS.md"
+  link_instructions "$HOME/.gemini/GEMINI.md"
+}
+
+# Link DEST to config/AGENTS.md. A file with your own text stays unless --force.
+link_instructions() {
+  local src=$AH_ROOT/config/AGENTS.md dest=$1
+  if [ "$(readlink -- "$dest")" = "$src" ]; then ok "unchanged $dest"; return 0; fi
+  if keep_config_directory_symlink "$dest" || keep_config_symlink "$dest"; then return 0; fi
+  if [ "$FORCE" != 1 ] && [ -f "$dest" ] && grep -q '[^[:space:]]' "$dest"; then
+    warn "keeping your own $dest; move it away and rerun to use $src"
+    return 0
+  fi
+  if [ "$DRY_RUN" = 1 ]; then printf '  [dry-run] link %s -> %s\n' "$dest" "$src"; return 0; fi
+  mkdir -p "$(dirname "$dest")"
+  backup "$dest"
+  ln -s -- "$src" "$dest"
+  ok "linked $dest"
 }
 
 configure_claude_settings() (

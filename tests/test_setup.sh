@@ -446,18 +446,22 @@ active_claude_config() {
   local dir="$fixture/home/.claude" active template
   mkdir -p "$dir"
   active="$dir/CLAUDE.md"
-  template="$ROOT/config/claude/CLAUDE.md"
+  template="$ROOT/config/AGENTS.md"
   printf 'User instructions\n' >"$active"
   cp "$active" "$fixture/before"
   setup --only configs || fail 'active Claude config fixture failed to run'
   cmp -s "$fixture/before" "$active" || fail "default setup changed the active $test_case file"
-  cmp -s "$template" "$active.agent-home" || fail "default setup omitted the $test_case sidecar"
+  grep -Fq "keeping your own $active" "$fixture/setup.log" || fail "default setup did not explain the kept $test_case file"
+  local other
+  for other in .codex/AGENTS.md .config/opencode/AGENTS.md .gemini/GEMINI.md; do
+    [ "$(readlink "$fixture/home/$other")" = "$template" ] || fail "setup did not link $other"
+  done
 
   setup --only configs --force || fail "forced $test_case setup failed"
   cmp -s "$fixture/before" "$active" && fail "forced setup did not replace $test_case"
   local backups=("$active".agent-home-bak.*)
   cmp -s "$fixture/before" "${backups[0]}" || fail "forced setup omitted the $test_case backup"
-  cmp -s "$template" "$active" || fail 'forced setup did not apply managed instructions'
+  [ "$(readlink "$active")" = "$template" ] || fail 'forced setup did not link the shared instructions'
 }
 
 active_opencode_config() {

@@ -118,6 +118,8 @@ for target in \
   "$tmp_home/.config/systemd/user" \
   "$tmp_home/.local/bin/mem-guard" \
   "$tmp_home/.local/bin/agent-backup" \
+  "$tmp_home/.codex/AGENTS.md" \
+  "$tmp_home/.config/opencode/AGENTS.md" \
   "$tmp_home/.gemini/GEMINI.md"; do
   [ -e "$target" ] && err "setup.sh --dry-run wrote target path: $target"
 done
