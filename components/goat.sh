@@ -51,7 +51,7 @@ main() (
 
   if [ "$PROFILE" = headless ]; then
     goat_download install-goat2-server.sh
-    local -a args=(sh "$tmp/install-goat2-server.sh" --channel stable --version "$tag")
+    local -a args=(sh "$tmp/install-goat2-server.sh" --channel stable --base-url "$repo/releases/latest/download" --version "$tag")
     if [ -n "${GOAT_JOIN_CODE:-}" ]; then
       # An upstream error may include its arguments. Keep invite-bearing output private.
       install_env "${args[@]}" --join "$GOAT_JOIN_CODE" >/dev/null 2>&1 ||
@@ -73,8 +73,9 @@ main() (
     staging=$(mktemp -d "${desktop%/*}/.goat2.XXXXXXXX")
     trap 'rm -rf -- "$tmp" "$staging"' EXIT
     tar -xzf "$tmp/$asset" -C "$staging" --strip-components=1
-    [ -x "$staging/goat2-desktop.sh" ] && [ -x "$staging/goat2-desktop" ] &&
-      [ -f "$staging/icon.png" ] || die "GOAT 2 desktop archive is missing its launcher or icon"
+    if [ ! -x "$staging/goat2-desktop.sh" ] || [ ! -x "$staging/goat2-desktop" ] || [ ! -f "$staging/icon.png" ]; then
+      die "GOAT 2 desktop archive is missing its launcher or icon"
+    fi
     mv -T --no-clobber -- "$staging" "$desktop"
     [ ! -d "$staging" ] || die "$desktop already exists"
     goat_desktop_entry "$desktop/goat2-desktop.sh" "$desktop/icon.png"

@@ -18,11 +18,7 @@ install_cargo() (
 main() {
   install_tool cargo
   if [ ! -x "$HOME/.local/share/mise/shims/sccache" ]; then
-    if ! have mise; then
-      # shellcheck source=components/prereqs.sh
-      . "$AH_ROOT/components/prereqs.sh"
-      install_mise
-    fi
+    install_mise
     run_install env MISE_DATA_DIR="$HOME/.local/share/mise" mise use -g sccache
   fi
   if [ "$DRY_RUN" != 1 ]; then

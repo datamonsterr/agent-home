@@ -68,7 +68,7 @@ export DRY_RUN FORCE ALLOW_SYSTEM_PACKAGES
 
 # shellcheck source=lib/common.sh
 . "$AH_ROOT/lib/common.sh"
-load_env
+load_env "$AH_ROOT/.env"
 if [ "$VERIFY" = 1 ]; then
   if [ "$DRY_RUN" = 1 ]; then log 'would inspect the installation'; exit 0; fi
   # shellcheck source=lib/verify.sh

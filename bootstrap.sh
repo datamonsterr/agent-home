@@ -113,18 +113,15 @@ setup_tailscale() {
 }
 
 select_user() {
-  if [ -z "$AGENT_USER" ]; then
-    if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
-      AGENT_USER=$SUDO_USER
-    else
-      AGENT_USER=agent
+  AGENT_USER=${AGENT_USER:-${SUDO_USER:-}}
+  if [ "$PROFILE" = laptop ]; then
+    if [ -z "$AGENT_USER" ] || ! id -u "$AGENT_USER" >/dev/null 2>&1; then
+      die "laptop requires SUDO_USER or AGENT_USER to name an existing user"
     fi
   fi
+  AGENT_USER=${AGENT_USER:-agent}
+  [ "$(id -u "$AGENT_USER" 2>/dev/null || :)" != 0 ] || die "AGENT_USER must not be root"
   [ "$AGENT_USER" != root ] || die "AGENT_USER must not be root"
-  if [ "$PROFILE" = laptop ]; then
-    [ -n "${SUDO_USER:-}${1}" ] && id -u "$AGENT_USER" >/dev/null 2>&1 ||
-      die "laptop requires SUDO_USER or AGENT_USER to name an existing user"
-  fi
 }
 
 setup_user() {
@@ -238,14 +235,14 @@ install_agent_env() {
   run_as_user bash -euc '
     umask 077
     tmp=$(mktemp -- "${1%/*}/.env.XXXXXXXX")
-    trap '''rm -f -- "$tmp"''' EXIT
+    trap "rm -f -- \"\$tmp\"" EXIT
     cat >"$tmp"
     ln -T -- "$tmp" "$1"
   ' _ "$dest" <"$AGENT_ENV_FILE"
 }
 
 run_agent_home_setup() {
-  local -a USER_SUDO_OPTIONS=()
+  USER_SUDO_OPTIONS=()
   if [ -n "${GOAT_JOIN_CODE:-}" ]; then USER_SUDO_OPTIONS+=(--preserve-env=GOAT_JOIN_CODE); fi
   log "Running agent-home setup as $AGENT_USER"
   GOAT_JOIN_CODE="${GOAT_JOIN_CODE:-}" run_as_user "$AGENT_HOME/agent-home/setup.sh" --profile "$PROFILE"
@@ -285,7 +282,6 @@ print_summary() {
 main() {
   trap cleanup EXIT
   export PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"
-  local agent_user_override=$AGENT_USER
   while [ $# -gt 0 ]; do
     case "$1" in
       --profile) PROFILE=${2:?--profile needs headless or laptop}; shift ;;
@@ -301,7 +297,7 @@ main() {
   # Keep relative .env paths relative to the caller across user and repo changes.
   if [[ ${AGENT_ENV_FILE:-} != /* && -n ${AGENT_ENV_FILE:-} ]]; then AGENT_ENV_FILE=$PWD/$AGENT_ENV_FILE; fi
   cd /
-  select_user "$agent_user_override"
+  select_user
   require_prereqs
   setup_tailscale
   setup_user

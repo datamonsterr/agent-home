@@ -1,72 +1,50 @@
 #!/usr/bin/env bash
-# Provision an isolated Debian 13 machine twice using the real public installers.
+if [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted ]]; then
+  printf 'The replication test requires a GitHub-hosted Actions runner.\n' >&2
+  exit 1
+fi
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-tmp_base=${TMPDIR:-$HOME/.cache/tmp}
-sandbox=$(mktemp -d "$tmp_base/agent-home-one.XXXXXXXX")
-name=agent-home-one-${sandbox##*.}
-name=${name,,}
-image=$name:debian13
+sandbox=$(mktemp -d /var/tmp/agent-home-e2e.XXXXXXXX)
 started=$SECONDS
-container_created=0
-image_created=0
-cleanup() {
-  if [ "$container_created" = 1 ]; then docker rm -f "$name" >/dev/null; fi
-  if [ "$image_created" = 1 ]; then docker image rm "$image" >/dev/null; fi
-  rm -rf -- "$sandbox"
-}
-trap cleanup EXIT
+chmod 0755 "$sandbox"
+mkdir "$sandbox"/{agent-home,dotfiles,bin}
 
-# No bind mounts into the host home or its cgroups. This VM-like container has
-# its own PID, network and cgroup namespaces and only receives fixture files.
-cat >"$sandbox/Dockerfile" <<'DOCKER'
-FROM debian:13-slim
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      systemd dbus libpam-systemd ca-certificates git \
-    && rm -rf /var/lib/apt/lists/*
-ENV container=docker
-STOPSIGNAL SIGRTMIN+3
-CMD ["/sbin/init"]
-DOCKER
-docker build --tag "$image" "$sandbox"
-image_created=1
-docker run --detach --privileged --cgroupns private --tmpfs /run --tmpfs /run/lock \
-  --name "$name" "$image" >/dev/null
-container_created=1
-
-for (( attempt=0; attempt<30; attempt++ )); do
-  if docker exec "$name" systemctl is-active --quiet systemd-logind; then break; fi
-  sleep 1
+# Keep the hosted runner's preinstalled development tools off the agent PATH.
+# Retain distro commands so apt and upstream installers can do their own checks.
+for file in /usr/bin/*; do
+  case "${file##*/}" in
+    agy|antigravity|bun|claude|codex|corepack|gitleaks|hf|mise|node|nodejs|npm|npx|opencode|pnpm|pnpx|uv|uvx|goat2*|gh|tailscale) continue ;;
+  esac
+  [ -x "$file" ] && ln -s -- "$file" "$sandbox/bin/" || :
 done
-docker exec "$name" systemctl is-active --quiet systemd-logind
-
-docker exec "$name" mkdir -p /replication/agent-home /replication/dotfiles
-# Transport tracked worktree files, including edits, without exposing Git config,
-# ignored files or credentials. Recreate just the main branch inside the container.
-git -C "$root" ls-files -z -c | (cd "$root" && tar -cf - --null -T -) |
-  docker exec -i "$name" tar -xf - -C /replication/agent-home
-if [ -n "${DOTFILES_REPO:-}" ]; then
-  git -C "$DOTFILES_REPO" archive main |
-    docker exec -i "$name" tar -xf - -C /replication/dotfiles
+test_path="$sandbox/bin:/usr/sbin:/sbin"
+if id agent >/dev/null 2>&1; then
+  printf 'The test requires a fresh agent account.\n' >&2
+  exit 1
 fi
-
-docker exec -i "$name" bash -seu -o pipefail -- "${DOTFILES_REPO:+real}" <<'CONTAINER'
-if [ -z "$1" ]; then
-  cat >/replication/dotfiles/install.sh <<'STUB'
+# Recreate main from tracked worktree files, with no ignored files or Git config.
+git -C "$root" ls-files -z -c | (cd "$root" && tar -cf - --null -T -) |
+  tar -xf - -C "$sandbox/agent-home"
+if [ -n "${DOTFILES_REPO:-}" ]; then
+  git -C "$DOTFILES_REPO" archive main | tar -xf - -C "$sandbox/dotfiles"
+fi
+if [ -z "${DOTFILES_REPO:-}" ]; then
+  cat >"$sandbox/dotfiles/install.sh" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
 [[ "$EUID:$AGENT_USER:$NON_INTERACTIVE:$ENABLE_WARP_PROXY:$*" == '0:agent:1:0:--profile headless' ]]
 STUB
 fi
-for repo in /replication/{agent-home,dotfiles}; do
+for repo in "$sandbox"/{agent-home,dotfiles}; do
   git -C "$repo" init --quiet --initial-branch=main
   git -C "$repo" add .
   git -C "$repo" -c user.name=Fixture -c user.email=fixture commit --quiet -m snapshot
-  git config --system --add safe.directory "$repo"
+  sudo git config --system --add safe.directory "$repo"
 done
 
-cat >/usr/local/bin/tailscale <<'STUB'
+cat >"$sandbox/bin/tailscale" <<'STUB'
 #!/usr/bin/env bash
 set -eu
 case "$1" in
@@ -74,7 +52,7 @@ case "$1" in
   *) exit 2 ;;
 esac
 STUB
-cat >/etc/systemd/system/tailscaled.service <<'UNIT'
+sudo tee /etc/systemd/system/tailscaled.service >/dev/null <<'UNIT'
 [Service]
 Type=oneshot
 ExecStart=/bin/true
@@ -82,7 +60,7 @@ RemainAfterExit=yes
 [Install]
 WantedBy=multi-user.target
 UNIT
-cat >/usr/local/bin/gh <<'STUB'
+cat >"$sandbox/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 set -eu
 case "$*" in
@@ -90,37 +68,43 @@ case "$*" in
   *) exit 2 ;;
 esac
 STUB
-chmod +x /usr/local/bin/{gh,tailscale}
+chmod +x "$sandbox"/bin/{gh,tailscale}
 
-printf '# Managed by the replication test\n' >/replication/agent.env
-export AGENT_HOME_REPO=/replication/agent-home DOTFILES_REPO=/replication/dotfiles
-export AGENT_ENV_FILE=/replication/agent.env
+
+printf 'Preparing fixtures took %ss\n' "$((SECONDS - started))"
+printf '# Managed by the replication test\n' >"$sandbox"/agent.env
 bootstrap() {
   local started=$SECONDS status=0
-  bash -s -- --profile headless </replication/agent-home/bootstrap.sh || status=$?
+  sudo env PATH="$test_path" AGENT_USER=agent AGENT_HOME_REPO="$sandbox/agent-home" \
+    DOTFILES_REPO="$sandbox/dotfiles" AGENT_ENV_FILE="$sandbox/agent.env" \
+    bash -s -- --profile headless <"$sandbox/agent-home/bootstrap.sh" || status=$?
   printf 'Bootstrap run %s took %ss (exit %s)\n' "$1" "$((SECONDS - started))" "$status"
   return "$status"
 }
 bootstrap 1
+verified_at=$SECONDS
 
 run_as_agent() {
   local runtime=/run/user/$(id -u agent)
-  sudo -Hu agent env -C /home/agent "PATH=/home/agent/.local/bin:/home/agent/.local/share/mise/shims:$PATH" \
+  sudo -Hu agent env -C /home/agent "PATH=/home/agent/.local/bin:/home/agent/.local/share/mise/shims:$test_path" \
     XDG_RUNTIME_DIR="$runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" "$@"
 }
 home=/home/agent
-for tool in claude codex agy opencode node pnpm uv gh goat2; do
+for tool in claude codex agy opencode node pnpm uv goat2; do
+  path=$(run_as_agent bash -c 'command -v "$1"' _ "$tool")
+  [[ "$path" == "$home"/.local/* ]]
   run_as_agent "$tool" --version >/dev/null
 done
-run_as_agent goat2 --help
-run_as_agent goat2 connect join --help
+test "$(run_as_agent bash -c 'command -v gh')" = "$sandbox/bin/gh"
+help=$(run_as_agent goat2 --help)
+grep -Fq 'connect join <token_or_code>' <<<"$help"
 run_as_agent systemctl --user is-active --quiet goat2-host.service
 while IFS= read -r skill; do
   test -L "$home/.goat2/skills/$skill"
   test -f "$home/.goat2/skills/$skill/SKILL.md"
 done < <(jq -r '.core[]' "$home/agent-home/skills/manifest.json")
-test "$(stat -c '%a %U' "$home/agent-home/.env")" = '600 agent'
-cmp /replication/agent.env "$home/agent-home/.env"
+test "$(sudo stat -c '%a %U' "$home/agent-home/.env")" = '600 agent'
+sudo cmp "$sandbox"/agent.env "$home/agent-home/.env"
 
 verify=$(run_as_agent "$home/agent-home/setup.sh" --verify 2>&1)
 printf '%s\n' "$verify"
@@ -135,16 +119,16 @@ done
 snapshot() {
   for repo in agent-home dotfiles; do run_as_agent git -C "$home/$repo" rev-parse HEAD; done
   run_as_agent systemctl --user show goat2-host.service --property=InvocationID --value
-  find "$home"/{.claude,.codex,.config,.gemini,.goat2/skills,.local/bin,.local/share/skill-library} \
+  sudo find "$home"/{.claude,.codex,.config/systemd,.config/opencode,.gemini,.goat2/skills,.local/bin} \
     \( -type f -o -type l \) -printf '%p %T@ %l\n' | sort
-  stat -c '%a %U %i %Y' "$home/agent-home/.env"
+  sudo sha256sum "$home/.local/share/skill-library/index.json"
+  sudo stat -c '%a %U %i %Y' "$home/agent-home/.env"
 }
-snapshot >/replication/before
-printf '# The rerun must keep the installed copy\n' >/replication/agent.env
+snapshot >"$sandbox"/before
+printf 'Verification and first snapshot took %ss\n' "$((SECONDS - verified_at))"
+printf '# The rerun must keep the installed copy\n' >"$sandbox"/agent.env
 bootstrap 2
-snapshot >/replication/after
-diff -u /replication/{before,after}
+snapshot >"$sandbox"/after
+diff -u "$sandbox"/{before,after}
 run_as_agent systemctl --user is-active --quiet goat2-host.service
-CONTAINER
-
-printf 'Debian 13 replication passed in %ss total.\n' "$((SECONDS - started))"
+printf 'Hosted replication passed in %ss total.\n' "$((SECONDS - started))"
