@@ -77,18 +77,6 @@ class InUse(unittest.TestCase):
                 fcntl.flock(f, fcntl.LOCK_EX)
                 self.assertTrue(dc.cargo_lock_busy(t))
 
-    def test_live_orca_worker_covers_its_run_family(self):
-        text = 'x liveness=live workspace=u::/w/chat host=local\nx liveness=exited workspace=u::/w/old\n'
-        runs = [{'path': '/w/ui-worktrees/r-1', 'state': 'running'},
-                {'path': '/w/ui-worktrees/r-2', 'state': 'succeeded'}]
-        a = dc.Agents(orca_text=text, so_runs=runs)
-        self.assertTrue(a.busy('/w/chat'))
-        self.assertTrue(a.busy('/w/chat-worktrees/run-1'))
-        self.assertTrue(a.busy('/w/ui-worktrees/r-1'))
-        self.assertFalse(a.busy('/w/ui-worktrees/r-2'))
-        self.assertFalse(a.busy('/w/old'))
-        self.assertFalse(a.busy('/w/chatter'))
-
 
 class Discovery(unittest.TestCase):
     def test_finds_cargo_targets_and_node_modules_without_descending(self):
@@ -100,32 +88,31 @@ class Discovery(unittest.TestCase):
             found = sorted((k, p.relative_to(root).as_posix()) for k, p in dc.find_build_dirs([root]))
             self.assertEqual(found, [('cargo', 'a/engine/target'), ('node', 'a/node_modules')])
 
-    def test_merged_branch_is_detected_and_unmerged_is_not(self):
-        with tempfile.TemporaryDirectory() as d:
-            repo = Path(d) / 'repo'
-            repo.mkdir()
-            git(repo, 'init', '-q', '-b', 'main')
-            git(repo, 'commit', '-q', '--allow-empty', '-m', 'base')
-            git(repo, 'branch', 'so/merged')
-            git(repo, 'switch', '-q', '-c', 'so/open')
-            git(repo, 'commit', '-q', '--allow-empty', '-m', 'work')
-            git(repo, 'switch', '-q', 'main')
-            self.assertTrue(dc.branch_merged(repo, 'so/merged'))
-            self.assertFalse(dc.branch_merged(repo, 'so/open'))
-
     def test_worktree_command_removes_idle_build_output_only(self):
         with tempfile.TemporaryDirectory() as d:
             wt = Path(d) / 'wt'
             cargo_target(wt / 'target')
             (wt / 'src').mkdir()
             (wt / 'src' / 'main.rs').write_text('fn main(){}')
-            dc.Agents.__init__.__defaults__ = ('', [])
-            try:
-                dc.main(['worktree', str(wt)])
-            finally:
-                dc.Agents.__init__.__defaults__ = (None, None)
+            dc.main(['worktree', str(wt)])
             self.assertFalse((wt / 'target').exists())
             self.assertTrue((wt / 'src' / 'main.rs').exists())
+
+
+    def test_only_worktree_folders_lose_node_modules_without_full(self):
+        from argparse import Namespace
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for checkout in ('app', 'app-worktrees/fix'):
+                (root / checkout / '.git').mkdir(parents=True)
+                (root / checkout / 'node_modules').mkdir()
+            with patch.dict(os.environ, DISK_CLEAN_ROOTS=d, XDG_CACHE_HOME=str(root / 'cache')):
+                def found(full):
+                    items = dc.collect(Namespace(full=full), set(), time.time(), False)
+                    return sorted(i.path.parent.relative_to(root).as_posix() for i in items)
+                self.assertEqual(found(False), ['app-worktrees/fix'])
+                self.assertEqual(found(True), ['app', 'app-worktrees/fix'])
 
 
 class Audit(unittest.TestCase):
@@ -133,15 +120,14 @@ class Audit(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.agents = dc.Agents('scope.source=all', [])
         from unittest.mock import patch
         self.enterContext(patch.object(dc, 'HOME', self.root))
 
-    def rows(self, processes=None, reliable=True):
+    def rows(self, processes=None):
         errors = []
         items = dc.audit_inventory([self.root], errors)
         self.assertEqual(errors, [])
-        rows = dc.audit_rows(items, self.agents, processes or {}, time.time() + 86400, reliable)
+        rows = dc.audit_rows(items, processes or {}, time.time() + 86400)
         return {Path(row['path']): row for row in rows}
 
     def test_build_and_activity(self):
@@ -153,7 +139,6 @@ class Audit(unittest.TestCase):
         self.assertGreater(row['reclaimable_bytes'], 0)
         row = self.rows({str(target / 'debug/blob'): {42}})[target]
         self.assertEqual((row['pids'], row['verdict']), ([42], 'deferred'))
-        self.assertEqual(self.rows(reliable=False)[target]['verdict'], 'deferred')
         (target / 'nested/.git').mkdir(parents=True)
         self.assertEqual(self.rows()[target]['verdict'], 'protected')
 
@@ -188,13 +173,13 @@ class Audit(unittest.TestCase):
         import json
         env = dict(os.environ, XDG_CACHE_HOME=str(self.root / 'cache'),
                    DISK_CLEAN_ROOTS=os.pathsep.join(map(str, [self.root, self.root / 'nested'])),
-                   PATH='/nonexistent', ORCA_CLI_COMMAND='/nonexistent')
+                   PATH='/nonexistent')
         cmd = [os.sys.executable, str(ROOT / 'bin/disk-clean'), 'audit', '--all', '--json']
         def read(*args):
             return json.loads(subprocess.check_output(cmd + list(args), env=env))
         first = read()
         self.assertEqual(first['roots'], [str(self.root)])
-        self.assertFalse(first['complete'])
+        self.assertEqual((first['complete'], first['errors']), (True, []))
         self.assertFalse(first['cached'])
         self.assertEqual((self.root / 'cache/disk-clean-audit.json').stat().st_mode & 0o777, 0o600)
         cargo_target(self.root / 'target')
