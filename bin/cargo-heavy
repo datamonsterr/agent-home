@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # cargo-heavy: `cargo` shim that runs compiling subcommands under `heavy`, so every
-# harness (Claude, Codex, agy/SO, scripts, terminals) shares the machine-wide slots.
+# harness (Claude, Codex, agy, scripts, terminals) shares the machine-wide slots.
 #
 # Installed as ~/.local/bin/cargo and ~/.cargo/bin/cargo (symlinks to this file).
 # The real cargo is the rustup proxy, invoked with argv[0]=cargo.

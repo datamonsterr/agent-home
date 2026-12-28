@@ -21,8 +21,8 @@ b=$fail
 while IFS= read -r f; do
   if ! HOME=/tmp/test-home AH_BIN_DIR=/tmp/test-home/.local/bin AH_SRC_DIR=/tmp/test-home/dev \
      XDG_CONFIG_HOME=/tmp/test-home/.config XDG_DATA_HOME=/tmp/test-home/.local/share \
-     OPENROUTER_API_KEY=dummy CONTEXT7_API_KEY=dummy ZAI_API_KEY=dummy TYPESAFE_API_KEY=dummy \
-     HF_TOKEN=dummy CLOUDFLARE_ACCOUNT_ID=dummy CLOUDFLARE_API_TOKEN=dummy \
+     OPENROUTER_API_KEY=dummy CONTEXT7_API_KEY=dummy ZAI_API_KEY=dummy \
+     HF_TOKEN=dummy \
      envsubst <"$f" | jq empty 2>/dev/null; then
     err "template does not render to valid JSON: $f"
   fi
@@ -52,86 +52,45 @@ done < <(jq -r '(.tools[]?.env[]?, .servers[]?.env[]?)' manifest/tools.json mani
 
 echo "==> 5. Validate skills/manifest.json vs skills/bank/"
 b=$fail
-# Every vendor skill must exist on disk with SKILL.md
-while IFS= read -r row; do
-  name=$(jq -r .name <<<"$row")
-  action=$(jq -r .action <<<"$row")
-  case "$action" in
-    vendor)
-      p=$(jq -r .path <<<"$row")
-      lic=$(jq -r '.license // ""' <<<"$row")
-      up=$(jq -r '.upstream // ""' <<<"$row")
-      if [ "$p" != "skills/bank/$name" ] || [ ! -f "$p/SKILL.md" ]; then
-        err "vendor skill $name missing SKILL.md at its manifest path: $p"
-      elif ! awk -v name="$name" '
-        NR == 1 && $0 != "---" { exit }
-        NR > 1 && $0 == "---" { closed = 1; exit }
-        /^name:[[:blank:]]+/ { names++; matches = ($2 == name && NF == 2) }
-        END { exit !(closed && names == 1 && matches) }
-      ' "$p/SKILL.md"; then
-        err "vendor skill $name frontmatter name does not match $p"
-      fi
-      if [ -z "$lic" ] || [ "$lic" = "unspecified" ]; then
-        err "vendor skill $name has missing or unspecified license"
-      elif [ "$lic" != "owner-authored" ]; then
-        if [ ! -f "$p/LICENSE" ] && [ ! -f "$p/LICENSE.txt" ]; then
-          err "third-party vendor skill $name ($lic) missing LICENSE or LICENSE.txt in $p"
-        fi
-      fi
-      case "$name" in
-        cavecrew|investigate-first|lean-build|migration|safe-refactor|surgical-patch|verify-and-stop)
-          [ "$up" = "https://github.com/JuliusBrussee/caveman" ] || err "caveman skill $name has unexpected upstream: $up"
-          [ -f "$p/LICENSE" ] || err "caveman vendor skill $name missing LICENSE in $p"
-          [ -f "$p/NOTICE" ] || err "caveman vendor skill $name missing NOTICE in $p"
-          [ -f "$p/LICENSE-MIT" ] || err "caveman vendor skill $name missing LICENSE-MIT in $p"
-          ;;
-        ui-styling)
-          [ -f "$p/LICENSE-MIT" ] || err "ui-styling missing LICENSE-MIT for MIT skill text"
-          [ -f "$p/LICENSE.txt" ] || err "ui-styling missing LICENSE.txt for Apache-2.0 canvas-design derivative"
-          [ -f "$p/canvas-fonts/InstrumentSerif-OFL.txt" ] || err "ui-styling missing canvas-fonts/InstrumentSerif-OFL.txt"
-          [[ "$lic" == *MIT* && "$lic" == *Apache-2.0* && "$lic" == *OFL-1.1* ]] || err "ui-styling manifest license must reflect MIT, Apache-2.0, and OFL-1.1 (got: $lic)"
-          ;;
-      esac
+bin/skills-install --check >/dev/null || err "skills/manifest.json is invalid"
+# Every vendored skill must carry a matching name, a license and the required notices.
+while IFS=$'\t' read -r name p lic; do
+  if [ "$p" != "skills/bank/$name" ] && [ "$p" != "skills/core/$name" ]; then
+    err "vendored skill $name has an unexpected path: $p"
+  elif ! awk -v name="$name" '
+    NR == 1 && $0 != "---" { exit }
+    NR > 1 && $0 == "---" { closed = 1; exit }
+    /^name:[[:blank:]]+/ { names++; matches = ($2 == name && NF == 2) }
+    END { exit !(closed && names == 1 && matches) }
+  ' "$p/SKILL.md"; then
+    err "vendored skill $name frontmatter name does not match $p"
+  fi
+  if [ -z "$lic" ] || [ "$lic" = "unspecified" ]; then
+    err "vendored skill $name has missing or unspecified license"
+  elif [ "$lic" != "owner-authored" ] && [ ! -f "$p/LICENSE" ] && [ ! -f "$p/LICENSE.txt" ]; then
+    err "third-party vendored skill $name ($lic) missing LICENSE or LICENSE.txt in $p"
+  fi
+  case "$name" in
+    cavecrew|investigate-first|lean-build|migration|safe-refactor|surgical-patch|verify-and-stop)
+      [ -f "$p/LICENSE" ] || err "caveman vendored skill $name missing LICENSE in $p"
+      [ -f "$p/NOTICE" ] || err "caveman vendored skill $name missing NOTICE in $p"
+      [ -f "$p/LICENSE-MIT" ] || err "caveman vendored skill $name missing LICENSE-MIT in $p"
       ;;
-    fetch)
-      u=$(jq -r .upstream <<<"$row")
-      r=$(jq -r .ref <<<"$row")
-      [[ "$u" == https://* ]] || err "fetch skill $name has invalid upstream: $u"
-      [[ "$r" =~ ^[0-9a-f]{40}$ ]] || err "fetch skill $name ref is not a pinned 40-char commit SHA: $r"
-      ;;
-    bot-local)
-      while IFS= read -r bp; do
-        [ -f "$bp/SKILL.md" ] || err "bot-local skill $name missing $bp/SKILL.md"
-      done < <(jq -r '.paths[]' <<<"$row")
-      ;;
-    installer)
-      [ -n "$(jq -r '.installer // ""' <<<"$row")" ] || err "installer skill $name missing installer field"
-      ;;
-    orca-bundle)
-      if [ "$name" != orca-computer-use ] || ! jq -e '.categories == ["testing"]' <<<"$row" >/dev/null; then
-        err "unexpected Orca bundled skill or category: $name"
-      fi
-      ;;
-    *)
-      err "unknown skill action for $name: $action"
+    ui-styling)
+      [ -f "$p/LICENSE-MIT" ] || err "ui-styling missing LICENSE-MIT for MIT skill text"
+      [ -f "$p/LICENSE.txt" ] || err "ui-styling missing LICENSE.txt for Apache-2.0 canvas-design derivative"
+      [ -f "$p/canvas-fonts/InstrumentSerif-OFL.txt" ] || err "ui-styling missing canvas-fonts/InstrumentSerif-OFL.txt"
+      [[ "$lic" == *MIT* && "$lic" == *Apache-2.0* && "$lic" == *OFL-1.1* ]] || err "ui-styling manifest license must reflect MIT, Apache-2.0, and OFL-1.1 (got: $lic)"
       ;;
   esac
-done < <(jq -c '.skills[]' skills/manifest.json)
+done < <(jq -r '.skills[] | select(.path) | [.name, .path, .license // ""] | @tsv' skills/manifest.json)
 
-# Every directory in skills/bank/ must be listed as a vendor skill in manifest.json
-manifest_vendor_paths=$(jq -r '.skills[] | select(.action=="vendor") | .path' skills/manifest.json | sort)
-for d in skills/bank/*/; do
+# Every vendored directory must be listed in the manifest.
+manifest_paths=$(jq -r '.skills[].path // empty' skills/manifest.json)
+for d in skills/bank/*/ skills/core/*/; do
   d=${d%/}
-  grep -qx "$d" <<<"$manifest_vendor_paths" || err "orphan directory in skills/bank not in manifest: $d"
+  grep -qx "$d" <<<"$manifest_paths" || err "vendored skill directory not in manifest: $d"
 done
-# Every category referenced in skills/manifest.json must exist in the OtherSkill config template
-while IFS= read -r missing_cat; do
-  err "skills/manifest.json uses category missing from config/otherskill/otherskill.config.json.tmpl: $missing_cat"
-done < <(jq -r --slurpfile cfg config/otherskill/otherskill.config.json.tmpl '
-  ($cfg[0].categories | map(.id)) as $known
-  | [.skills[].categories[]?] | unique
-  | map(select(. as $c | ($known | index($c)) == null))[]
-' skills/manifest.json)
 # Restricted Remotion skill must not be vendored
 [ ! -d "skills/bank/remotion-best-practices" ] || err "remotion-best-practices must not be vendored under skills/bank/"
 # Retired skills must not be restored or advertised by the repository.
@@ -141,11 +100,6 @@ elif [ "$?" -ne 1 ]; then
   err "could not scan for references to the retired GPU skill"
 fi
 [ "$fail" -eq "$b" ] && pass "skills/manifest.json, notices, and skills/bank/ are 100% consistent"
-
-# SO workflow patches must match context rather than fixed line numbers.
-if grep -Eq '^@@ -[0-9]+,0 ' config/so/workflow.patch || grep -Fq -- '--unidiff-zero' components/so.sh; then
-  err "SO workflow patch must retain context and use plain git apply"
-fi
 
 echo "==> 6. Validate setup.sh --list and --dry-run in clean HOME"
 ./setup.sh --list >/dev/null || err "setup.sh --list failed"
@@ -160,8 +114,7 @@ for target in \
   "$tmp_home/.claude/settings.json" \
   "$tmp_home/.claude/CLAUDE.md" \
   "$tmp_home/.codex/config.toml" \
-  "$tmp_home/.config/so/config.toml" \
-  "$tmp_home/.config/otherskill/otherskill.config.json" \
+  "$tmp_home/.local/share/skill-library" \
   "$tmp_home/.config/systemd/user" \
   "$tmp_home/.local/bin/mem-guard" \
   "$tmp_home/.local/bin/agent-backup" \
@@ -171,188 +124,29 @@ done
 [ -z "$(find "$tmp_home" -mindepth 1 -print -quit)" ] || err "setup.sh --dry-run wrote to HOME"
 [ "$fail" -eq "$before_fail" ] && pass "setup.sh --dry-run succeeded cleanly without writing target configs"
 
-echo "==> 7. Validate components/skills.sh pinned-SHA fetch behavior (regression check)"
+echo "==> 7. Validate components/skills.sh"
 b=$fail
-skills_dry=$(HOME="$tmp_home" XDG_CONFIG_HOME="$tmp_home/.config" XDG_DATA_HOME="$tmp_home/.local/share" \
-  ./setup.sh --only skills --dry-run 2>&1) || err "setup.sh --only skills --dry-run failed"
-if grep -Eq 'add github:[^ ]+ .*--ref [0-9a-f]{40}' <<<"$skills_dry"; then
-  err "components/skills.sh passes 40-char commit SHAs directly to otherskill add github: --ref (git clone --branch rejects commit SHAs)"
-fi
-if ! grep -Eq 'git .*fetch .*https://github.com/remotion-dev/skills [0-9a-f]{40}' <<<"$skills_dry"; then
-  err "components/skills.sh dry-run does not show pinned git fetch for remotion-best-practices"
-fi
-# Exercise real local git checkout + stub otherskill import + cleanup + idempotent rerun
-fx_root=$(mktemp -d)
-fx_repo="$fx_root/upstream"
-fx_home="$fx_root/home"
-fx_bin="$fx_root/bin"
-fx_cache_base="$fx_root/tmp"
-mkdir -p "$fx_repo/skills/demo" "$fx_home/.local/share/otherskill/bank" "$fx_bin" "$fx_cache_base"
-printf 'MIT License\n' >"$fx_repo/LICENSE"
-printf -- '---\nname: demo\ndescription: fixture\n---\n' >"$fx_repo/skills/demo/SKILL.md"
-git -C "$fx_repo" init --quiet
-git -C "$fx_repo" -c user.name=test -c user.email=test@example.com add .
-git -C "$fx_repo" -c user.name=test -c user.email=test@example.com commit --quiet -m "init"
-fx_sha=$(git -C "$fx_repo" rev-parse HEAD)
-cat >"$fx_bin/otherskill" <<'STUB'
-#!/usr/bin/env bash
-set -euo pipefail
-src=$2; cat_id=$4; home_dir=$6
-dst="$home_dir/.local/share/otherskill/bank/$cat_id/$(basename "$src")--stub"
-mkdir -p "$dst"
-cp -r "$src"/. "$dst"/
-STUB
-chmod +x "$fx_bin/otherskill"
-mkdir -p "$fx_root/repo/skills"
-jq -n --arg up "$fx_repo" --arg ref "$fx_sha" \
-  '{skills:[{name:"demo",action:"fetch",categories:["testing"],upstream:$up,subpath:"skills/demo",ref:$ref,license:"MIT"}]}' \
-  >"$fx_root/repo/skills/manifest.json"
-# shellcheck disable=SC2016
-env PATH="$fx_bin:$PATH" HOME="$fx_home" XDG_CONFIG_HOME="$fx_home/.config" \
-  XDG_DATA_HOME="$fx_home/.local/share" TMPDIR="$fx_cache_base" AH_ROOT="$fx_root/repo" DRY_RUN=0 \
-  bash -c 'set -euo pipefail; . "$1/lib/common.sh"; . "$1/components/skills.sh"; main' _ "$ROOT" >/dev/null \
-  || err "components/skills.sh fixture fetch failed"
-[ -f "$fx_home/.local/share/otherskill/bank/testing/demo--stub/SKILL.md" ] || err "fixture skill SKILL.md not imported"
-[ -f "$fx_home/.local/share/otherskill/bank/testing/demo--stub/LICENSE" ] || err "fixture skill missing copied root LICENSE"
-[ -z "$(ls -A "$fx_cache_base")" ] || err "components/skills.sh leaked temp fetch cache dir in TMPDIR"
-# shellcheck disable=SC2016
-rerun_out=$(env PATH="$fx_bin:$PATH" HOME="$fx_home" XDG_CONFIG_HOME="$fx_home/.config" \
-  XDG_DATA_HOME="$fx_home/.local/share" TMPDIR="$fx_cache_base" AH_ROOT="$fx_root/repo" DRY_RUN=0 \
-  bash -c 'set -euo pipefail; . "$1/lib/common.sh"; . "$1/components/skills.sh"; main' _ "$ROOT" 2>&1)
-grep -q '0 skill installs queued' <<<"$rerun_out" || err "components/skills.sh fixture rerun was not idempotent"
-rm -rf "$fx_root"
-[ "$fail" -eq "$b" ] && pass "components/skills.sh fetches pinned commit SHAs, preserves root LICENSE, cleans temp cache, and reruns idempotently"
-
-echo "==> 8. Validate OtherSkill manifest default and config placement (regression check)"
-b=$fail
-os_ver=$(jq -r '.tools[] | select(.name=="otherskill") | .version' manifest/tools.json)
-os_chk=$(jq -r '.tools[] | select(.name=="otherskill") | .check' manifest/tools.json)
-[ "$os_ver" = "latest" ] \
-  || err "manifest/tools.json otherskill version must be latest (got: $os_ver)"
-[[ "$os_chk" == *"rev-parse HEAD"* ]] \
-  || err "manifest/tools.json otherskill check must use rev-parse HEAD (got: $os_chk)"
-grep -q 'place_otherskill_config' components/otherskill.sh \
-  || err "components/otherskill.sh does not use place_otherskill_config"
-grep -q 'place_otherskill_config' components/orca-bots.sh \
-  || err "components/orca-bots.sh does not use place_otherskill_config"
-
-os_root=$(mktemp -d)
-os_home="$os_root/home"
-mkdir -p "$os_home/.config" "$os_home/.local/share"
-os_dest="$os_home/.config/otherskill/otherskill.config.json"
-os_dest_empty="$os_home/.config/otherskill/empty-cf.json"
-os_dest_cf="$os_home/.config/otherskill/with-cf.json"
-os_dest_dry="$os_home/.config/otherskill/dry-run.json"
-os_dest_bot="$os_home/.orca/bots/designer/otherskill.config.json"
-
-run_place_otherskill() {
-  local cf_mode=$1 dry=$2 force=$3 tmpl=$4 dest=$5
-  # shellcheck disable=SC2016
-  local cmd='set -euo pipefail; . "$1/lib/common.sh"; place_otherskill_config "$2" "$3" 0600'
-  if [ "$cf_mode" = "unset" ]; then
-    env -u CLOUDFLARE_ACCOUNT_ID HOME="$os_home" XDG_CONFIG_HOME="$os_home/.config" \
-      XDG_DATA_HOME="$os_home/.local/share" AH_ROOT="$ROOT" DRY_RUN="$dry" FORCE="$force" \
-      bash -c "$cmd" _ "$ROOT" "$tmpl" "$dest"
-  else
-    env CLOUDFLARE_ACCOUNT_ID="$cf_mode" HOME="$os_home" XDG_CONFIG_HOME="$os_home/.config" \
-      XDG_DATA_HOME="$os_home/.local/share" AH_ROOT="$ROOT" DRY_RUN="$dry" FORCE="$force" \
-      bash -c "$cmd" _ "$ROOT" "$tmpl" "$dest"
-  fi
+sk_root=$(mktemp -d)
+sk_home="$sk_root/home"
+mkdir -p "$sk_root/repo/skills" "$sk_home/.goat2"
+cp -R setup.sh lib components bin "$sk_root/repo/"
+cp -R skills/core "$sk_root/repo/skills/"
+echo '{"sets":{"process":"Work"},"core":["skill-library"],"skills":[{"name":"skill-library","sets":["process"],"path":"skills/core/skill-library"}]}' \
+  >"$sk_root/repo/skills/manifest.json"
+run_skills() {
+  env -i PATH="$PATH" HOME="$sk_home" "$sk_root/repo/setup.sh" --only skills "$@" 2>&1
 }
+sk_dry=$(run_skills --dry-run) || err "setup.sh --only skills --dry-run failed"
+grep -Fq "[dry-run] $sk_root/repo/bin/skills-install" <<<"$sk_dry" || err "skills preview does not show bin/skills-install"
+[ -z "$(find "$sk_home" -mindepth 1 ! -name .goat2 -print -quit)" ] || err "skills preview wrote to HOME"
+run_skills >/dev/null || err "setup.sh --only skills failed"
+[ -f "$sk_home/.goat2/skills/skill-library/SKILL.md" ] || err "core skill not linked into ~/.goat2/skills"
+[ "$(find "$sk_home" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | tr '\n' ' ')" = '.goat2 .local ' ] \
+  || err "components/skills.sh wrote outside ~/.goat2 and the skill library"
+rm -rf "$sk_root"
+[ "$fail" -eq "$b" ] && pass "components/skills.sh installs the library and links core skills only into GOAT"
 
-# DRY_RUN=1 writes nothing
-run_place_otherskill unset 1 0 "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest_dry" >/dev/null \
-  || err "place_otherskill_config DRY_RUN=1 failed"
-[ ! -e "$os_dest_dry" ] || err "place_otherskill_config DRY_RUN=1 wrote $os_dest_dry"
-
-# Unset CLOUDFLARE_ACCOUNT_ID strips cloudflare fallback, enforces 0600, and is idempotent
-run_place_otherskill unset 0 0 "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest" >/dev/null \
-  || err "place_otherskill_config with unset CLOUDFLARE_ACCOUNT_ID failed"
-if [ -f "$os_dest" ]; then
-  jq empty "$os_dest" 2>/dev/null || err "rendered otherskill config is invalid JSON"
-  jq -e '[.fallback[]? | select(.provider == "cloudflare")] | length == 0' "$os_dest" >/dev/null 2>&1 \
-    || err "rendered otherskill config still has cloudflare fallback when CLOUDFLARE_ACCOUNT_ID is unset"
-  jq -e '[.. | objects | select(has("accountId") and (.accountId == "" or .accountId == null))] | length == 0' "$os_dest" >/dev/null 2>&1 \
-    || err "rendered otherskill config contains empty accountId when CLOUDFLARE_ACCOUNT_ID is unset"
-  [ "$(stat -c '%a' "$os_dest")" = "600" ] \
-    || err "otherskill config mode expected 600, got $(stat -c '%a' "$os_dest")"
-  os_rerun=$(run_place_otherskill unset 0 0 "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest" 2>&1) \
-    || err "place_otherskill_config rerun failed"
-  grep -q 'unchanged' <<<"$os_rerun" || err "place_otherskill_config rerun was not idempotent (expected unchanged)"
-  [ ! -e "$os_dest.agent-home" ] || err "place_otherskill_config rerun wrote unexpected .agent-home sidecar"
-else
-  err "place_otherskill_config did not create $os_dest"
-fi
-
-# Empty CLOUDFLARE_ACCOUNT_ID="" also strips cloudflare fallback
-run_place_otherskill "" 0 0 "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest_empty" >/dev/null \
-  || err "place_otherskill_config with empty CLOUDFLARE_ACCOUNT_ID failed"
-jq -e '[.fallback[]? | select(.provider == "cloudflare")] | length == 0' "$os_dest_empty" >/dev/null 2>&1 \
-  || err "rendered otherskill config still has cloudflare fallback when CLOUDFLARE_ACCOUNT_ID is empty"
-
-# Set CLOUDFLARE_ACCOUNT_ID preserves cloudflare fallback with that accountId
-run_place_otherskill "00000000000000000000000000000000" 0 0 "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest_cf" >/dev/null \
-  || err "place_otherskill_config with synthetic CLOUDFLARE_ACCOUNT_ID failed"
-if [ -f "$os_dest_cf" ]; then
-  jq empty "$os_dest_cf" 2>/dev/null || err "rendered otherskill config (with CF) is invalid JSON"
-  jq -e '.fallback[] | select(.provider == "cloudflare" and .accountId == "00000000000000000000000000000000")' "$os_dest_cf" >/dev/null 2>&1 \
-    || err "rendered otherskill config missing cloudflare fallback with expected accountId"
-  [ "$(stat -c '%a' "$os_dest_cf")" = "600" ] \
-    || err "otherskill config (with CF) mode expected 600, got $(stat -c '%a' "$os_dest_cf")"
-else
-  err "place_otherskill_config did not create $os_dest_cf"
-fi
-
-# DRY_RUN=1 against an existing differing file writes no sidecar or backup
-run_place_otherskill "00000000000000000000000000000000" 1 0 "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest" >/dev/null \
-  || err "place_otherskill_config DRY_RUN=1 on existing file failed"
-[ ! -e "$os_dest.agent-home" ] || err "place_otherskill_config DRY_RUN=1 wrote $os_dest.agent-home"
-
-# Credential-dependent changes go directly into the active config, backed up.
-run_place_otherskill "00000000000000000000000000000000" 0 0 "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest" >/dev/null 2>&1 \
-  || err "place_otherskill_config credential update failed"
-[ ! -e "$os_dest.agent-home" ] || err "credential update wrote a sidecar"
-[ "$(stat -c '%a' "$os_dest")" = "600" ] || err "otherskill config must retain mode 600"
-run_place_otherskill "00000000000000000000000000000000" 0 1 "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest" >/dev/null 2>&1 \
-  || err "place_otherskill_config FORCE=1 overwrite failed"
-jq -e '.fallback[] | select(.provider == "cloudflare" and .accountId == "00000000000000000000000000000000")' "$os_dest" >/dev/null 2>&1 \
-  || err "place_otherskill_config FORCE=1 did not update $os_dest"
-compgen -G "$os_dest.agent-home-bak.*" >/dev/null || err "place_otherskill_config FORCE=1 did not create backup"
-
-OPENROUTER_API_KEY=fixture-router run_place_otherskill unset 0 0 \
-  "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest" >/dev/null
-jq -e '.provider == "openrouter" and (.model | endswith(":free"))' "$os_dest" >/dev/null \
-  || err "OpenRouter-only setup must use an explicit free model supported by OtherSkill"
-TYPESAFE_API_KEY=fixture-typesafe run_place_otherskill unset 0 0 \
-  "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest" >/dev/null
-jq -e '.provider == "typesafe" and .model == "jev-latest"' "$os_dest" >/dev/null \
-  || err "Typesafe added later must restore the default OtherSkill route"
-
-# Existing categories: template wins per id in template order, local extras preserved
-cat >"$os_dest" <<'JSON'
-{"agent":"codex","categories":[{"id":"testing","description":"stale-testing"},{"id":"custom/local","description":"Local extra"}]}
-JSON
-chmod 0600 "$os_dest"
-run_place_otherskill unset 0 0 "$ROOT/config/otherskill/otherskill.config.json.tmpl" "$os_dest" >/dev/null 2>&1 \
-  || err "place_otherskill_config category merge failed"
-jq -e --slurpfile tmpl "$ROOT/config/otherskill/otherskill.config.json.tmpl" '
-  (.categories | map(.id)) == (($tmpl[0].categories | map(.id)) + ["custom/local"])
-  and (.categories[] | select(.id == "testing") | .description) == ($tmpl[0].categories[] | select(.id == "testing") | .description)
-  and (.categories[] | select(.id == "custom/local") | .description) == "Local extra"
-  and .agent == "codex"
-' "$os_dest" >/dev/null 2>&1 \
-  || err "place_otherskill_config category merge did not preserve template order, template wins, or local extras"
-
-# Bot template works identically via orca-bots placement path
-run_place_otherskill unset 0 0 "$ROOT/config/orca/bots/designer/otherskill.config.json.tmpl" "$os_dest_bot" >/dev/null \
-  || err "place_otherskill_config failed for bot template"
-jq -e '[.fallback[]? | select(.provider == "cloudflare")] | length == 0' "$os_dest_bot" >/dev/null 2>&1 \
-  || err "bot otherskill config still has cloudflare fallback when CLOUDFLARE_ACCOUNT_ID is unset"
-
-rm -rf "$os_root"
-[ "$fail" -eq "$b" ] && pass "OtherSkill manifest default and config placement behave cleanly"
-
-echo "==> 9. Validate checkout, installation and backup safety"
+echo "==> 8. Validate checkout, installation and backup safety"
 b=$fail
 safe_root=$(mktemp -d)
 if ! env -i PATH=/usr/bin:/bin HOME="$safe_root" AH_ROOT="$ROOT" bash -seu -o pipefail -s "$safe_root" <<'FIXTURE'
@@ -396,12 +190,12 @@ grep -qx first "$work"/config.agent-home-bak.*
 grep -qx second "$work"/config.agent-home-bak.*
 export OPENROUTER_API_KEY=fixture-value
 printf '%s\n' 'CONTEXT7_API_KEY=fixture-context' > "$work/setup.env"
-printf '\r\n  \r\n%s\r\n' 'TYPESAFE_API_KEY=fixture-typesafe' >> "$work/setup.env"
+printf '\r\n  \r\n%s\r\n' 'ZAI_API_KEY=fixture-zai' >> "$work/setup.env"
 printf '%s\n' '${CONTEXT7_API_KEY}' > "$work/template"
 load_env "$work/setup.env"
 bash -c 'test -z "${OPENROUTER_API_KEY+x}${CONTEXT7_API_KEY+x}"'
 test "$(render "$work/template")" = fixture-context
-test "$TYPESAFE_API_KEY" = fixture-typesafe
+test "$ZAI_API_KEY" = fixture-zai
 run_sh 'test -z "${OPENROUTER_API_KEY+x}"'
 (
   # shellcheck source=components/mcp.sh
@@ -505,16 +299,13 @@ rm -rf "$safe_root"
 
 bash tests/test_setup.sh || err 'setup acceptance fixtures failed'
 
-echo "==> 10. Validate skills-sync against an isolated bank"
-bash tests/test_skills_sync.sh || err "skills-sync fixture failed"
+echo "==> 9. Validate installed previews and the skill checks of --verify"
+if ! bash tests/test_dry_run_verify.sh; then err "installed preview or verify fixture failed"; fi
 
-echo "==> 11. Validate installed previews and managed skill category reconciliation"
-if ! bash tests/test_dry_run_verify.sh; then err "installed preview or skill category fixture failed"; fi
-
-echo "==> 12. Validate the setup entry environment"
+echo "==> 10. Validate the setup entry environment"
 if ! bash tests/test_setup_environment.sh; then err "setup entry environment fixture failed"; fi
 
-echo "==> 13. Audit public tree for private identifiers"
+echo "==> 11. Audit public tree for private identifiers"
 b=$fail
 private_names='agent-home-privat[e]|duolif[y]|(^|[^[:alnum:]_])gs[m]([^[:alnum:]_]|$)|taphoa-min[i]|optimize-toke[n]|po-mento[r]|workspace-cleanup-[2]|unreviewed-agent-wor[k]'
 private_values='(^|[^[:alnum:]_.-])/home/[[:alnum:]_-]+|\.ts\.net\b|\b100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}\b'
@@ -533,7 +324,7 @@ if candidates=$(git grep --no-index --exclude-standard -Iin -E "$contact_pattern
   # Keep exact public project links, upstream license credits and reserved example addresses.
   unexpected=$(sed -E \
     -e '/^LICENSE:[0-9]+:Copyright \(c\) 2026 datamonste[r]r$/d' \
-    -e 's#https://github\.com/datamonste[r]r/(agent-home|so|other-skill)(\.git)?([^[:alnum:]_./-]|$)#\3#g' \
+    -e 's#https://github\.com/datamonste[r]r/agent-home(\.git)?([^[:alnum:]_./-]|$)#\2#g' \
     -e 's#https://raw\.githubusercontent\.com/datamonste[r]r/agent-home/main/bootstrap\.sh([^[:alnum:]_./-]|$)#\1#g' \
     -e 's#(^|[^[:alnum:]_./-])datamonste[r]r/agent-home([/@`[:space:]]|$)#\1\2#g' \
     -e 's#[[:alnum:]_.%+-]+@example\.(com|net|org|invalid)\b##g' \

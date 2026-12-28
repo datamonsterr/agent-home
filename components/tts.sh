@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Optional: local GPU TTS service (HTTP on 127.0.0.1:8765 + MCP `speak` tool for bots).
+# Optional: local GPU TTS service (HTTP on 127.0.0.1:8765 + MCP `speak` tool).
 main() {
   [ -n "${TTS_SERVER_REPO:-}" ] || { warn "TTS_SERVER_REPO unset (the tts-server repo is not public yet); skipping"; return 0; }
   local dir=$AH_SRC_DIR/tts-server

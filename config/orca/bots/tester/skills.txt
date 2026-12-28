@@ -1,8 +1,0 @@
-android-manual-testing
-orca-artifacts
-orca-cli
-orca-computer-use
-qa-environment-setup
-qa-report
-test-scenarios
-verify-and-stop

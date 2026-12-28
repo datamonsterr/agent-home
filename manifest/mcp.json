@@ -1,18 +1,6 @@
 {
-  "_doc": "MCP servers the agents use. `harnesses` says where each is registered and by whom: `so install` registers `so` everywhere; components/mcp.sh registers the rest. Secrets come from .env and are never written to this file.",
+  "_doc": "MCP servers the agents use. `harnesses` says where each is registered, `registered_by` says by whom. Secrets come from .env and are never written to this file.",
   "servers": [
-    {
-      "name": "so",
-      "transport": "stdio",
-      "command": "so",
-      "args": ["mcp"],
-      "env": [],
-      "harnesses": ["claude", "codex", "opencode", "agy"],
-      "registered_by": "so install",
-      "install": "components/so.sh (build from source)",
-      "repo": "https://github.com/datamonsterr/so",
-      "note": "Codex and agy wrap it with tokimi's MCP proxy (tokimi installer) to compress tool output."
-    },
     {
       "name": "context7",
       "transport": "http",
@@ -41,19 +29,19 @@
       "command": "${AH_SRC_DIR}/tts-server/.venv/bin/python",
       "args": ["${AH_SRC_DIR}/tts-server/mcp_server.py"],
       "env": [],
-      "harnesses": ["orca-bots"],
-      "registered_by": "components/orca-bots.sh (per-bot `orca-ide bot tools add`)",
+      "harnesses": [],
+      "registered_by": "you, in the harness that needs it",
       "install": "components/tts.sh (optional; needs TTS_SERVER_REPO and an NVIDIA GPU)",
       "repo": "",
-      "note": "Local VieNeu-TTS HTTP service on 127.0.0.1:8765 plus an MCP `speak` tool used by bots for narrated demo videos."
+      "note": "Local VieNeu-TTS HTTP service on 127.0.0.1:8765 plus an MCP `speak` tool for narrated demo videos."
     },
     {
       "name": "cloudflare",
       "transport": "http",
       "url": "https://mcp.cloudflare.com/mcp",
       "env": [],
-      "harnesses": ["orca-bots", "claude"],
-      "registered_by": "Claude plugin cloudflare@cloudflare; per-bot `orca-ide bot tools add` + `orca-ide bot tools connect` (browser OAuth)",
+      "harnesses": ["claude"],
+      "registered_by": "Claude plugin cloudflare@cloudflare (browser OAuth)",
       "install": "none (remote, OAuth)",
       "repo": "https://github.com/cloudflare/skills"
     }

@@ -32,7 +32,7 @@ Clarify goals and compare design options before building. For roadmaps, prioriti
 
 | Skill | Use When |
 |-------|----------|
-| `use-so-mcp` | Plan multi-step work, delegate independent tasks in parallel, and review results |
+| `skill-library` | Finding a specialist skill that is not listed |
 | `writing-skills` | Creating/editing project-specific skills |
 | `mise-configuration` | Setting up mise.toml with tool versions and env vars |
 | `write-a-skill` | Creating new agent skills for the project |
