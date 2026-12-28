@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Install skills/manifest.json: one library per machine, core skills linked into GOAT.
+
+  bin/skills-install            install or update
+  bin/skills-install --check    validate the manifest, change nothing
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+DATA = Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local/share')
+LIBRARY = Path(os.environ.get('SKILL_LIBRARY') or DATA / 'skill-library')
+GOAT = Path.home() / '.goat2'
+
+
+def description(folder):
+    head = (folder / 'SKILL.md').read_text(encoding='utf-8').split('\n---', 1)[0]
+    match = re.search(r'^description:[ \t]*(.*(?:\n[ \t]+.*)*)', head, re.M)
+    text = re.sub(r'^[>|][+-]?\s', '', match.group(1)) if match else ''
+    return ' '.join(text.split()).strip('"\'')
+
+
+def problems(manifest):
+    names = [s['name'] for s in manifest['skills']]
+    yield from (f'duplicate skill {n}' for n in sorted({n for n in names if names.count(n) > 1}))
+    yield from (f'unknown core skill {n}' for n in manifest['core'] if n not in names)
+    for skill in manifest['skills']:
+        name = skill['name']
+        if not re.fullmatch(r'[a-z0-9][a-z0-9-]*', name):
+            yield f'bad name {name!r}'
+        if not skill['sets'] or set(skill['sets']) - set(manifest['sets']):
+            yield f'{name}: bad sets {skill["sets"]}'
+        if 'path' in skill:
+            if not (REPO / skill['path'] / 'SKILL.md').is_file():
+                yield f'{name}: no SKILL.md in {skill["path"]}'
+        elif not (re.fullmatch(r'[0-9a-f]{40}', skill.get('ref', '')) and
+                  skill.get('upstream', '').startswith('https://') and skill.get('subpath')):
+            yield f'{name}: needs path, or upstream + subpath + full commit ref'
+
+
+def git(repo, *args):
+    subprocess.run(['git', '-C', str(repo), *args], check=True, stdout=subprocess.DEVNULL)
+
+
+def fetch(skills, target):
+    """Copy skills that share an upstream commit. Returns the names that failed."""
+    upstream, ref = skills[0]['upstream'], skills[0]['ref']
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            git(tmp, 'init', '-q')
+            git(tmp, 'sparse-checkout', 'set', '--no-cone', '/LICENSE*', '/NOTICE*',
+                *(f'/{s["subpath"]}/' for s in skills))
+            git(tmp, 'fetch', '-q', '--depth', '1', '--filter=blob:none', upstream, ref)
+            git(tmp, 'checkout', '-q', 'FETCH_HEAD')
+        except subprocess.CalledProcessError:
+            return [s['name'] for s in skills]
+        failed = []
+        for skill in skills:
+            source = Path(tmp, skill['subpath'])
+            if not (source / 'SKILL.md').is_file():
+                failed.append(skill['name'])
+                continue
+            place(source, target / skill['name'], f'{upstream} {skill["subpath"]} {ref}')
+            for extra in [*Path(tmp).glob('LICENSE*'), *Path(tmp).glob('NOTICE*')]:
+                if extra.is_file() and not (target / skill['name'] / extra.name).exists():
+                    shutil.copy(extra, target / skill['name'])
+        return failed
+
+
+def place(source, dest, origin):
+    new = dest.with_name(f'.{dest.name}.new')
+    shutil.rmtree(new, ignore_errors=True)
+    shutil.copytree(source, new, symlinks=True, ignore=shutil.ignore_patterns('.git', '__pycache__'))
+    (new / '.origin').write_text(origin + '\n')
+    shutil.rmtree(dest, ignore_errors=True)
+    new.rename(dest)
+
+
+def link_core(core):
+    if not GOAT.is_dir():
+        print('GOAT is not installed here: core skills were not linked')
+        return
+    folder = GOAT / 'skills'
+    folder.mkdir(exist_ok=True)
+    for old in folder.iterdir():
+        if old.is_symlink() and str(LIBRARY) in os.readlink(old) and old.name not in core:
+            old.unlink()
+    for name in core:
+        link = folder / name
+        if link.is_symlink():
+            link.unlink()
+        elif link.exists():
+            print(f'kept your own {link}')
+            continue
+        link.symlink_to(LIBRARY / 'skills' / name)
+
+
+def main(args):
+    if args not in ([], ['--check']):
+        return __doc__
+    manifest = json.loads((REPO / 'skills/manifest.json').read_text())
+    if bad := list(problems(manifest)):
+        return '\n'.join(bad)
+    if args:
+        print(f'{len(manifest["skills"])} skills in {len(manifest["sets"])} sets are valid')
+        return None
+    target = LIBRARY / 'skills'
+    target.mkdir(parents=True, exist_ok=True)
+    remote = {}
+    for skill in manifest['skills']:
+        dest = target / skill['name']
+        if 'path' in skill:
+            place(REPO / skill['path'], dest, skill['path'])
+            continue
+        origin = f'{skill["upstream"]} {skill["subpath"]} {skill["ref"]}\n'
+        if not (dest / '.origin').is_file() or (dest / '.origin').read_text() != origin:
+            remote.setdefault((skill['upstream'], skill['ref']), []).append(skill)
+    with ThreadPoolExecutor(8) as pool:
+        failed = [n for names in pool.map(lambda group: fetch(group, target), remote.values()) for n in names]
+    wanted = {s['name']: s for s in manifest['skills']}
+    for old in target.iterdir():
+        if old.name not in wanted:
+            shutil.rmtree(old)
+    index = {n: {'sets': s['sets'], 'description': description(target / n)}
+             for n, s in sorted(wanted.items()) if (target / n / 'SKILL.md').is_file()}
+    new = LIBRARY / '.index.new'
+    new.write_text(json.dumps({'sets': manifest['sets'], 'skills': index}, indent=1, ensure_ascii=False))
+    new.replace(LIBRARY / 'index.json')
+    link_core([n for n in manifest['core'] if n in index])
+    print(f'{len(index)} skills in {LIBRARY}')
+    return f'Could not fetch: {", ".join(failed)}' if failed else None
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
