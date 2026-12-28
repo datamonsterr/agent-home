@@ -175,7 +175,7 @@ sync_repos() {
   fi
 
   GH_LOGIN=$(run_as_user gh api user 2>/dev/null | jq -r '.login // ""' 2>/dev/null || true)
-  DOTFILES_BRANCH=${DOTFILES_BRANCH:-linux-headless-agent}
+  DOTFILES_BRANCH=${DOTFILES_BRANCH:-headless}
   local df_repo=${DOTFILES_REPO:-${GH_LOGIN:+$GH_LOGIN/dotfiles}}
   local df_url=""
   case "$df_repo" in
