@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/datamonsterr/agent-home/main/bootst
 
 Interactive runs prompt for Tailscale login (URL) and GitHub CLI login (device code) over `/dev/tty`, then clone and run `dotfiles` (if accessible) and `agent-home`, and print the Tailscale SSH target and the remaining CLI sign-ins. Rerunning is safe.
 
-Supported variables: `TAILSCALE_AUTHKEY`, `GH_TOKEN`, `AGENT_USER` (default `SUDO_USER` or `agent`), `DOTFILES_REPO` (default `<gh login>/dotfiles`), `DOTFILES_BRANCH` (default `linux-headless-agent`), `ENABLE_WARP_PROXY` (default `0`).
+Supported variables: `TAILSCALE_AUTHKEY`, `GH_TOKEN`, `AGENT_USER` (default `SUDO_USER` or `agent`), `DOTFILES_REPO` (default `<gh login>/dotfiles`), `DOTFILES_BRANCH` (default `headless`), `ENABLE_WARP_PROXY` (default `0`).
 
 ## Preview and install
 
