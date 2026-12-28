@@ -8,6 +8,7 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 sandbox=$(mktemp -d /var/tmp/agent-home-e2e.XXXXXXXX)
 started=$SECONDS
+trap 'rm -rf -- "$sandbox"' EXIT
 chmod 0755 "$sandbox"
 mkdir "$sandbox"/{agent-home,dotfiles,bin}
 
@@ -17,28 +18,30 @@ for file in /usr/bin/*; do
   case "${file##*/}" in
     agy|antigravity|bun|claude|codex|corepack|gitleaks|hf|mise|node|nodejs|npm|npx|opencode|pnpm|pnpx|uv|uvx|goat2*|gh|tailscale) continue ;;
   esac
-  [ -x "$file" ] && ln -s -- "$file" "$sandbox/bin/" || :
+  if [ -x "$file" ]; then ln -s -- "$file" "$sandbox/bin/"; fi
 done
 test_path="$sandbox/bin:/usr/sbin:/sbin"
 if id agent >/dev/null 2>&1; then
   printf 'The test requires a fresh agent account.\n' >&2
   exit 1
 fi
-# Recreate main from tracked worktree files, with no ignored files or Git config.
-git -C "$root" ls-files -z -c | (cd "$root" && tar -cf - --null -T -) |
-  tar -xf - -C "$sandbox/agent-home"
+# The production bootstrap clones main. Publish this CI revision as the fixture's main.
+git -C "$root" archive HEAD | tar -xf - -C "$sandbox/agent-home"
 if [ -n "${DOTFILES_REPO:-}" ]; then
-  git -C "$DOTFILES_REPO" archive main | tar -xf - -C "$sandbox/dotfiles"
+  git -C "$DOTFILES_REPO" archive headless | tar -xf - -C "$sandbox/dotfiles"
 fi
 if [ -z "${DOTFILES_REPO:-}" ]; then
   cat >"$sandbox/dotfiles/install.sh" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "$EUID:$AGENT_USER:$NON_INTERACTIVE:$ENABLE_WARP_PROXY:$*" == '0:agent:1:0:--profile headless' ]]
+[[ "$EUID:$AGENT_USER:$DOTFILES_BRANCH:$NON_INTERACTIVE:$ENABLE_WARP_PROXY:$#" == '0:agent:headless:1:0:0' ]]
+[[ "$DOTFILES_DIR" == "$PWD" ]]
 STUB
 fi
 for repo in "$sandbox"/{agent-home,dotfiles}; do
-  git -C "$repo" init --quiet --initial-branch=main
+  branch=main
+  if [ "${repo##*/}" = dotfiles ]; then branch=headless; fi
+  git -C "$repo" init --quiet --initial-branch="$branch"
   git -C "$repo" add .
   git -C "$repo" -c user.name=Fixture -c user.email=fixture commit --quiet -m snapshot
   sudo git config --system --add safe.directory "$repo"
@@ -48,7 +51,7 @@ cat >"$sandbox/bin/tailscale" <<'STUB'
 #!/usr/bin/env bash
 set -eu
 case "$1" in
-  status) printf '{"BackendState":"Running"}\n' ;;
+  status) printf '{"BackendState":"Running","Self":{"DNSName":"example.invalid."}}\n' ;;
   *) exit 2 ;;
 esac
 STUB
@@ -75,6 +78,8 @@ printf 'Preparing fixtures took %ss\n' "$((SECONDS - started))"
 printf '# Managed by the replication test\n' >"$sandbox"/agent.env
 bootstrap() {
   local started=$SECONDS status=0
+  # The fixture is readable by the runner and is the real bootstrap on stdin.
+  # shellcheck disable=SC2024
   sudo env PATH="$test_path" AGENT_USER=agent AGENT_HOME_REPO="$sandbox/agent-home" \
     DOTFILES_REPO="$sandbox/dotfiles" AGENT_ENV_FILE="$sandbox/agent.env" \
     bash -s -- --profile headless <"$sandbox/agent-home/bootstrap.sh" || status=$?
@@ -84,13 +89,14 @@ bootstrap() {
 bootstrap 1
 verified_at=$SECONDS
 
+home=$(getent passwd agent | cut -d: -f6)
+runtime=/run/user/$(id -u agent)
 run_as_agent() {
-  local runtime=/run/user/$(id -u agent)
-  sudo -Hu agent env -C /home/agent "PATH=/home/agent/.local/bin:/home/agent/.local/share/mise/shims:$test_path" \
+  sudo -Hu agent env -C "$home" "PATH=$home/.local/bin:$home/.local/share/mise/shims:$test_path" \
     XDG_RUNTIME_DIR="$runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" "$@"
 }
-home=/home/agent
 for tool in claude codex agy opencode node pnpm uv goat2; do
+  # shellcheck disable=SC2016
   path=$(run_as_agent bash -c 'command -v "$1"' _ "$tool")
   [[ "$path" == "$home"/.local/* ]]
   run_as_agent "$tool" --version >/dev/null
@@ -120,7 +126,7 @@ snapshot() {
   for repo in agent-home dotfiles; do run_as_agent git -C "$home/$repo" rev-parse HEAD; done
   run_as_agent systemctl --user show goat2-host.service --property=InvocationID --value
   sudo find "$home"/{.claude,.codex,.config/systemd,.config/opencode,.gemini,.goat2/skills,.local/bin} \
-    \( -type f -o -type l \) -printf '%p %T@ %l\n' | sort
+    \( -type f -o -type l \) -printf '%P %T@ %l\n' | sort
   sudo sha256sum "$home/.local/share/skill-library/index.json"
   sudo stat -c '%a %U %i %Y' "$home/agent-home/.env"
 }

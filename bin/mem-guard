@@ -139,7 +139,7 @@ freeze() {
   fi
   kill -STOP "$pid" 2>/dev/null || return 1
   mapfile -t desc < <(tree_members "$pid")
-  [ "${#desc[@]}" -gt 0 ] && kill -STOP "${desc[@]}" 2>/dev/null || true
+  if [ "${#desc[@]}" -gt 0 ]; then kill -STOP "${desc[@]}" 2>/dev/null || true; fi
   echo "$pid $(start_time "$pid")" >> "$FROZEN"
   notify critical "memory critical, froze build" "pid $pid (${rss} MB). Resumes when memory recovers. Resume now: kill -CONT -- \$(pgrep -g \$(ps -o pgid= $pid))"
 }
@@ -153,7 +153,7 @@ resume_one() {
   resumed_pid=$pid
   mapfile -t desc < <(tree_members "$pid")
   kill -CONT "$pid" 2>/dev/null || true
-  [ "${#desc[@]}" -gt 0 ] && kill -CONT "${desc[@]}" 2>/dev/null || true
+  if [ "${#desc[@]}" -gt 0 ]; then kill -CONT "${desc[@]}" 2>/dev/null || true; fi
   notify normal "memory recovered, resumed build" "pid $pid resumed. $(wc -l < "$FROZEN") still frozen."
 }
 
