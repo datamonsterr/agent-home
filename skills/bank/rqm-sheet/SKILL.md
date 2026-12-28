@@ -9,7 +9,7 @@ The RQM is the single source for requirements. Order of work: research → **RQM
 
 ## Template
 
-`templates/rqm.json` → build: `node ~/.orca/bots/product-owner/tools/xl_build.mjs templates/rqm.json <out>/RQM-<CODE>.xlsx`. A blank built copy is `templates/RQM-template.xlsx`.
+`templates/rqm.json` → build: `node "$DOC_TOOLS"/xl_build.mjs templates/rqm.json <out>/RQM-<CODE>.xlsx`. A blank built copy is `templates/RQM-template.xlsx`. `$DOC_TOOLS` is the owner's folder of builder scripts, not part of the skill bank: if it is unset, ask for its path.
 
 | Sheet | Holds | Why |
 |---|---|---|

@@ -9,7 +9,7 @@ Read-only. Never comment, label or edit while building it.
 
 ## Gather
 
-1. Projects: `orca repo list`; for each path take `git -C <path> remote get-url origin` → `owner/repo`. Skip paths with no GitHub remote.
+1. Projects: list the git repositories under `~/dev`; for each path take `git -C <path> remote get-url origin` → `owner/repo`. Skip paths with no GitHub remote.
 2. Per repo (run repos in parallel):
    - `gh issue list -R <repo> --state open --limit 200 --json number,title,labels,updatedAt`
    - `gh issue list -R <repo> --state closed --limit 500 --json number --jq length`

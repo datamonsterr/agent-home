@@ -31,9 +31,11 @@ Use `first-principles` for step 2 and the local checks in step 5. For a text-onl
 **6 · Build the sheet.** Write the tree JSON (format: `references/tree-format.md`; worked synthetic example `templates/example-promo-abuse.json` → `templates/Example-mece-tree.xlsx`) in the scratchpad or the project's source folder, then:
 
 ```bash
-node ~/.orca/bots/product-owner/tools/mece_tree_build.mjs <tree.json> <out.xlsx>
-python3 ~/.orca/bots/product-owner/tools/xlsx_outline.py <out.xlsx> 6
+node "$DOC_TOOLS"/mece_tree_build.mjs <tree.json> <out.xlsx>
+python3 "$DOC_TOOLS"/xlsx_outline.py <out.xlsx> 6
 ```
+
+`$DOC_TOOLS` is the owner's folder of builder scripts (`tools/` in this skill). It is not part of the skill bank: if it is unset, ask for its path.
 
 The builder refuses to write on: < 2 options, option with neither next question nor leaf, duplicate leaf or QnA codes, verdict not in the list, QnA leaf code not on the tree. It warns on missing `ce` / `lens` and unknown source codes. Fix all errors; fix warnings unless there is a reason.
 

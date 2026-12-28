@@ -1,8 +1,8 @@
 # Document spec format (`tools/docx_build.mjs`)
 
-`node ~/.orca/bots/product-owner/tools/docx_build.mjs <spec.json> <out.docx>`
+`node "$DOC_TOOLS"/docx_build.mjs <spec.json> <out.docx>`
 
-A4, 2 cm margins, Times New Roman everywhere (Consolas only in `code`), orange house style (Heading 1 band F8CBAD + border, Heading 2 band FDF0E7 + orange bottom line, table header FBE5D6, kv labels FEF6F0), real Word styles Title / Heading 1–3, plain "•" bullets, header rows repeat, rows don't split, page number footer, Word TOC field over Heading 1–3 (pre-filled, updates on open). Rules: `SKILL.md` › House style. Check: `node ~/.orca/bots/product-owner/tools/docx_check.mjs <spec.json>`.
+A4, 2 cm margins, Times New Roman everywhere (Consolas only in `code`), orange house style (Heading 1 band F8CBAD + border, Heading 2 band FDF0E7 + orange bottom line, table header FBE5D6, kv labels FEF6F0), real Word styles Title / Heading 1–3, plain "•" bullets, header rows repeat, rows don't split, page number footer, Word TOC field over Heading 1–3 (pre-filled, updates on open). Rules: `SKILL.md` › House style. Check: `node "$DOC_TOOLS"/docx_check.mjs <spec.json>`.
 
 ```jsonc
 {
@@ -24,6 +24,6 @@ A4, 2 cm margins, Times New Roman everywhere (Consolas only in `code`), orange h
 }
 ```
 
-Widths are percentages. `\n` in a cell = new paragraph. Check output: `python3 ~/.orca/bots/product-owner/tools/docx_outline.py <out.docx> [full]`.
+Widths are percentages. `\n` in a cell = new paragraph. Check output: `python3 "$DOC_TOOLS"/docx_outline.py <out.docx> [full]`.
 
 Figures: render flows with `tools/swimlane_render.mjs` (SKILL.md › Swimlane diagrams) and insert with `image`. Widths are percentages of the text width.

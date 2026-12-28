@@ -1,6 +1,6 @@
 # Tree JSON format (`tools/mece_tree_build.mjs`)
 
-`node ~/.orca/bots/product-owner/tools/mece_tree_build.mjs <tree.json> [out.xlsx]`
+`node "$DOC_TOOLS"/mece_tree_build.mjs <tree.json> [out.xlsx]`
 
 Full example: `../templates/example-promo-abuse.json`. Only `tree` is required.
 

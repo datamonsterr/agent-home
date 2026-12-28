@@ -1,6 +1,6 @@
 # Workbook spec format (`tools/xl_build.mjs`)
 
-`node ~/.orca/bots/product-owner/tools/xl_build.mjs <spec.json> <out.xlsx>`
+`node "$DOC_TOOLS"/xl_build.mjs <spec.json> <out.xlsx>`
 
 Every table sheet: row 1 title + nav links (`↗`), row 2 note, row 3 group bands, row 4 header (navy), data from row 5. Frozen header + key columns, autofilter, landscape fit-to-width, `fullCalcOnLoad` so formulas compute when Excel opens the file.
 
@@ -37,4 +37,4 @@ Every table sheet: row 1 title + nav links (`↗`), row 2 note, row 3 group band
 - Colours (keep < 10 per workbook): GREEN done, YELLOW waiting, RED blocked/late, BLUE info, GREY not needed, PURPLE, ORANGE, TEAL.
 - Input cells light yellow, formula cells grey (legend on the start sheet).
 - Lists live only on the `lists` sheet; `spare` blank rows let users add values without breaking dropdowns.
-- Check the result: `python3 ~/.orca/bots/product-owner/tools/xlsx_outline.py <out.xlsx> 6` (sheets, freeze, dropdowns, formulas, first rows).
+- Check the result: `python3 "$DOC_TOOLS"/xlsx_outline.py <out.xlsx> 6` (sheets, freeze, dropdowns, formulas, first rows).

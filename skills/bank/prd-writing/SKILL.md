@@ -7,15 +7,17 @@ description: "Write a PRD or its companion AI architecture & evaluation spec as 
 
 Section guide (what, how, why) in `references/sections.md`; spec format in `references/spec-format.md`. Style sample: `templates/sample/` (spec → docx, swimlane diagram).
 
+`$DOC_TOOLS` is the owner's folder of builder scripts (`tools/` in this skill). It is not part of the skill bank: if it is unset, ask for its path.
+
 ## Files
 
 - `templates/prd-v2.json`: **default PRD outline** (owner 03/12/2026, see below), front page per house style, grey "Hướng dẫn" boxes.
 - `templates/prd.json`: older 12-section variant (Tổng quan … Phụ lục). `templates/ai-spec.json`: companion AI spec.
 - `templates/sample/`: style sample (`style-sample.json` + `swimlane-sample.json`) that proves every rule; rebuild it after changing the builder.
-- Builder: `node ~/.orca/bots/product-owner/tools/docx_build.mjs <spec.json> [out.docx]` (blocks: h1/h2/h3, p, guide, bullets (nested array = level 2), numbered (each block restarts at 1), table, kv, toc, label, image, figure, code, pagebreak; `**bold**`, `[text](link)`). v1 kept in `tools/docx_build_v1_backup.mjs`.
-- Checker: `node ~/.orca/bots/product-owner/tools/docx_check.mjs <spec.json|file.docx> [--max-words 60] [--max-cols 6] [--no-front] [--allow-guide]`. Exit 1 on FAIL. A PRD is not done until it prints `RESULT: PASS`.
-- Swimlane renderer: `node ~/.orca/bots/product-owner/tools/swimlane_render.mjs <diagrams.json> <out_dir> [id…]` → `<id>.html` + `<id>.png` (2x, Playwright).
-- Inspector: `python3 ~/.orca/bots/product-owner/tools/docx_outline.py <file.docx> [full]`.
+- Builder: `node "$DOC_TOOLS"/docx_build.mjs <spec.json> [out.docx]` (blocks: h1/h2/h3, p, guide, bullets (nested array = level 2), numbered (each block restarts at 1), table, kv, toc, label, image, figure, code, pagebreak; `**bold**`, `[text](link)`). v1 kept in `tools/docx_build_v1_backup.mjs`.
+- Checker: `node "$DOC_TOOLS"/docx_check.mjs <spec.json|file.docx> [--max-words 60] [--max-cols 6] [--no-front] [--allow-guide]`. Exit 1 on FAIL. A PRD is not done until it prints `RESULT: PASS`.
+- Swimlane renderer: `node "$DOC_TOOLS"/swimlane_render.mjs <diagrams.json> <out_dir> [id…]` → `<id>.html` + `<id>.png` (2x, Playwright).
+- Inspector: `python3 "$DOC_TOOLS"/docx_outline.py <file.docx> [full]`.
 
 ## House style (owner, 03/12/2026) — builder defaults, checker enforces
 
@@ -65,7 +67,7 @@ Owner's style: vertical **columns** per actor/system with a light-orange header 
 4. **Write a generator** (`<PRD>_gen.mjs`) that reads the RQM with exceljs and writes the spec JSON, so tables keep RQM text and codes. Delete every `guide` block.
 5. **Diagrams**: write `diagrams/diagrams.json`, render, Read every PNG, fix until no WARN.
 6. **Build, then check** with `docx_check.mjs` until PASS; inspect with `docx_outline.py`.
-7. **Deliver** the .docx (+ spec, diagrams). Return files per `return-files`; never post without the owner's go-ahead.
+7. **Deliver** the .docx (+ spec, diagrams). Never post without the owner's go-ahead.
 
 ## Content rules
 
