@@ -9,7 +9,7 @@ The RQM is the single source for requirements. Order of work: research → **RQM
 
 ## Template
 
-`templates/rqm.json` → build: `node "$DOC_TOOLS"/xl_build.mjs templates/rqm.json <out>/RQM-<CODE>.xlsx`. A blank built copy is `templates/RQM-template.xlsx`. `$DOC_TOOLS` is the owner's folder of builder scripts, not part of the skill bank: if it is unset, ask for its path.
+`templates/rqm.json` is the spec; `templates/RQM-template.xlsx` is the same workbook, built and blank. Copy the .xlsx to `<out>/RQM-<CODE>.xlsx` and fill it with openpyxl. Then open the result and check every sheet, freeze, dropdown and formula against the spec (format: `special-workbook/references/spec-format.md`).
 
 | Sheet | Holds | Why |
 |---|---|---|
@@ -28,6 +28,6 @@ Status flow: Mới → Đang làm rõ → Đã chốt (needs Given/When/Then and
 3. Prioritise P0/P1/P2 with a named framework (`prioritization-frameworks`), milestones M0/M1/M2.
 4. Settle: acceptance criteria written, open-question count 0.
 5. Sync: PRD story table and open-question table copy from here with the same codes; GitHub issues link back in the Issue column. Never create or edit issues without the owner's go-ahead.
-6. For an existing RQM the owner edited by hand, edit that file (openpyxl not installed; use exceljs via a small node script in tools/) instead of rebuilding.
+6. For an existing RQM the owner edited by hand, edit that file with openpyxl instead of rebuilding.
 
 When a project defines its own RQM conventions and existing tracker, those project conventions win over this template.

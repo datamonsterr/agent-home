@@ -1,6 +1,6 @@
-# Workbook spec format (`tools/xl_build.mjs`)
+# Workbook spec format
 
-`node "$DOC_TOOLS"/xl_build.mjs <spec.json> <out.xlsx>`
+The spec describes the workbook. Build the .xlsx from it with openpyxl, starting from the closest finished template in `../templates/`.
 
 Every table sheet: row 1 title + nav links (`↗`), row 2 note, row 3 group bands, row 4 header (navy), data from row 5. Frozen header + key columns, autofilter, landscape fit-to-width, `fullCalcOnLoad` so formulas compute when Excel opens the file.
 
@@ -32,9 +32,9 @@ Every table sheet: row 1 title + nav links (`↗`), row 2 note, row 3 group band
 }
 ```
 
-- Table sheets also take `"merges": ["A5:A9"]`, `"fills": [["A5:B9", "ORANGE"]]` and column `"hidden": true` (used by `tools/mece_tree_build.mjs` for the merged question tree).
+- Table sheets also take `"merges": ["A5:A9"]`, `"fills": [["A5:B9", "ORANGE"]]` and column `"hidden": true` (used for the merged question tree in `analyze-mece-tree`).
 - `{r}` in a formula = current row. Cell values starting with `=` are formulas.
 - Colours (keep < 10 per workbook): GREEN done, YELLOW waiting, RED blocked/late, BLUE info, GREY not needed, PURPLE, ORANGE, TEAL.
 - Input cells light yellow, formula cells grey (legend on the start sheet).
 - Lists live only on the `lists` sheet; `spare` blank rows let users add values without breaking dropdowns.
-- Check the result: `python3 "$DOC_TOOLS"/xlsx_outline.py <out.xlsx> 6` (sheets, freeze, dropdowns, formulas, first rows).
+- Open the result and check it: sheets, freeze, dropdowns, formulas, first rows.

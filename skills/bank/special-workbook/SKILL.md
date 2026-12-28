@@ -23,9 +23,9 @@ Why each part exists:
 ## Workflow
 
 1. Sketch sheets and columns: name, kind (input / list / check / date / auto / link), width, which are required. Show the sketch to the owner if the shape is new.
-2. Copy the closest template JSON to the project folder, edit, build: `node "$DOC_TOOLS"/xl_build.mjs <spec.json> <out.xlsx>`. Spec format: `references/spec-format.md`. `$DOC_TOOLS` is the owner's folder of builder scripts, not part of the skill bank: if it is unset, ask for its path.
+2. Copy the closest template JSON to the project folder, edit it, then build the .xlsx from it with openpyxl, starting from the matching finished file (`templates/Assessment-chain-template.xlsx` or `templates/Policy-matrix-template.xlsx`). Spec format: `references/spec-format.md`.
 3. Seed rows: put real data in `rows` (or fill the built file afterwards). If the owner has hand-edited the xlsx, edit that file instead of rebuilding.
-4. Check with `python3 "$DOC_TOOLS"/xlsx_outline.py <out.xlsx> 6`: every sheet, freeze, dropdown and formula present; codes referenced across sheets exist.
+4. Open the result and check it: every sheet, freeze, dropdown and formula present; codes referenced across sheets exist.
 5. Deliver the xlsx. No real detection thresholds: use `<NGUONG_X>` placeholders.
 
 ## Rules (owner's sheet format)

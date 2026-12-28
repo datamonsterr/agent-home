@@ -7,7 +7,7 @@ description: "Build a MECE issue tree, question tree or QnA workbook from first 
 
 Turns a messy problem into one root question, a tree of questions whose answers are mutually exclusive and collectively exhaustive (MECE), leaves with a verdict and decisive evidence, and a QnA list of everything still unknown. Reference shape: `templates/Example-mece-tree.xlsx` (sheet `Cây`: "answer + Hỏi tiếp: next question", merged branches, leaf code, verdict, evidence, open-question count; sheet `QnA`).
 
-Use `first-principles` for step 2 and the local checks in step 5. For a text-only issue tree, identify the decision, population, timeframe and evidence available. Ask only for missing constraints that change the split. Use the [tree template](templates/issue-tree.md), [patterns](references/issue-tree-patterns.md) and [example](examples/issue-tree-example.md). Skip workbook generation for this mode. When a project defines domain-specific risk or stress-test skills, apply those conventions on top of this builder.
+Use `first-principles` for step 2 and the local checks in step 5. For a text-only issue tree, identify the decision, population, timeframe and evidence available. Ask only for missing constraints that change the split. Use the [tree template](templates/issue-tree.md), [patterns](references/issue-tree-patterns.md) and [example](examples/issue-tree-example.md). Skip workbook generation for this mode. When a project defines domain-specific risk or stress-test skills, apply those conventions on top of this skill.
 
 ## Steps
 
@@ -28,16 +28,9 @@ Use `first-principles` for step 2 and the local checks in step 5. For a text-onl
 
 **5 · MECE gates** (`references/mece-checks.md`): exclusivity (one case, two siblings?), exhaustiveness (a case with no option?), level integrity, clarity (two readers same branch?), usefulness (a data path per leaf?). Walk 5–10 invented cases through the tree using only the sheet text; a case that fits zero or two options is a break: fix the question, not the case.
 
-**6 · Build the sheet.** Write the tree JSON (format: `references/tree-format.md`; worked synthetic example `templates/example-promo-abuse.json` → `templates/Example-mece-tree.xlsx`) in the scratchpad or the project's source folder, then:
+**6 · Build the sheet.** Write the tree JSON (format: `references/tree-format.md`; worked synthetic example `templates/example-promo-abuse.json` → `templates/Example-mece-tree.xlsx`) in the scratchpad or the project's source folder. Check the JSON (below), then build the .xlsx from it with openpyxl, starting from the finished example. Open the result and check it against the sheet list below and the `special-workbook` format.
 
-```bash
-node "$DOC_TOOLS"/mece_tree_build.mjs <tree.json> <out.xlsx>
-python3 "$DOC_TOOLS"/xlsx_outline.py <out.xlsx> 6
-```
-
-`$DOC_TOOLS` is the owner's folder of builder scripts (`tools/` in this skill). It is not part of the skill bank: if it is unset, ask for its path.
-
-The builder refuses to write on: < 2 options, option with neither next question nor leaf, duplicate leaf or QnA codes, verdict not in the list, QnA leaf code not on the tree. It warns on missing `ce` / `lens` and unknown source codes. Fix all errors; fix warnings unless there is a reason.
+Errors in the JSON, fix all before building: < 2 options, option with neither next question nor leaf, duplicate leaf or QnA codes, verdict not in the list, QnA leaf code not on the tree. Warnings, fix unless there is a reason: missing `ce` / `lens`, unknown source codes.
 
 Sheets: `Tổng quan` (purpose, root question, 7 steps with links, auto KPIs) · `5W` · `Nguyên lý gốc` · `5M × 5Why` · `Câu hỏi` (one row per node: lens, options + tests, CE, ME, leaves below) · `Cây` (merged branches, tinted per top branch, verdict / review dropdowns, `Câu hỏi mở` counted from QnA) · `QnA` (who to ask, priority, what we know, what the answer changes, KB1–KB6, answer + evidence + source + confirmer, auto status 0–3) · `Nguồn` · `Kiểm tra` (6 structural checks must be OK, 4 work counts) · `Danh mục` (all dropdowns).
 
