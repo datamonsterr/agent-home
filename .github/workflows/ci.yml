@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, wip/one-script]
+    branches: [main]
   pull_request:
 
 permissions:
@@ -88,6 +88,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Install and rerun on the hosted VM
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: bash tests/e2e/run.sh
 
   gitleaks:

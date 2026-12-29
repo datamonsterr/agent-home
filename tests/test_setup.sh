@@ -128,8 +128,10 @@ EOF
 #!/bin/bash
 case "${!#}" in
   https://api.github.com/repos/gitleaks/gitleaks/releases/latest)
-    read -r header
-    [ "$header" = 'Authorization: Bearer fixture' ] || exit 1
+    printf '%s\n' "$*" >>"$HOME/curl-argv"
+    header=''
+    if [[ " $* " == *' -H @- '* ]]; then read -r header; fi
+    [ "$header" = "$(cat "$HOME/expected-header")" ] || exit 1
     cat "$HOME/release" ;;
   */manifests/linux_amd64.json|*/manifests/linux_arm64.json) cat "$HOME/release" ;;
   https://example.invalid/asset)
@@ -161,6 +163,7 @@ EOF
   [ "$(tail -1 "$HOME/installed")" = '@anthropic-ai/claude-code@2.1.1' ]
 
   export GH_TOKEN=fixture
+  echo 'Authorization: Bearer fixture' >"$HOME/expected-header"
   local arch=x64 digest value
   if [ "$(uname -m)" = aarch64 ]; then arch=arm64; fi
   echo fixture >"$HOME/gitleaks"
@@ -178,6 +181,22 @@ EOF
       [ ! -e "$AH_BIN_DIR/gitleaks" ]
     fi
   done
+  # Without GH_TOKEN, use the GitHub CLI login. Without a login, ask anonymously.
+  unset GH_TOKEN
+  cat >"$fixture/bin/gh" <<'EOF'
+#!/bin/bash
+[ "$*" = 'auth token -h github.com' ] && [ -e "$HOME/gh-token" ] && cat "$HOME/gh-token"
+EOF
+  chmod +x "$fixture/bin/gh"
+  echo cli-secret >"$HOME/gh-token"
+  echo 'Authorization: Bearer cli-secret' >"$HOME/expected-header"
+  value=$(resolve_version gitleaks 2>&1) || fail 'did not use the GitHub CLI login'
+  [[ "$value" == 1.2.3$'\n'* && "$value" != *cli-secret* ]] || fail 'GitHub CLI token leaked into output'
+  if grep -Fq cli-secret "$HOME/curl-argv"; then fail 'GitHub CLI token leaked into argv'; fi
+  rm "$HOME/gh-token"
+  : >"$HOME/expected-header"
+  value=$(resolve_version gitleaks 2>&1) || fail 'lookup without a GitHub login failed'
+
   echo fixture >"$HOME/antigravity"
   tar -czf "$HOME/archive" -C "$HOME" antigravity
   digest=$(sha512sum <"$HOME/archive")

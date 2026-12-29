@@ -4,6 +4,7 @@ if [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted ]]
   exit 1
 fi
 set -euo pipefail
+: "${GH_TOKEN:?The replication test needs the workflow token}"
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 sandbox=$(mktemp -d /var/tmp/agent-home-e2e.XXXXXXXX)
@@ -66,8 +67,12 @@ UNIT
 cat >"$sandbox/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 set -eu
+umask 077
 case "$*" in
-  'auth status'|'auth setup-git'|--version) printf 'gh fixture\n' ;;
+  'auth login -h github.com --with-token') cat >"$HOME/.gh-fixture-token" ;;
+  'auth status') test -s "$HOME/.gh-fixture-token" ;;
+  'auth token -h github.com') cat "$HOME/.gh-fixture-token" ;;
+  'auth setup-git'|--version) printf 'gh fixture\n' ;;
   *) exit 2 ;;
 esac
 STUB
@@ -80,7 +85,7 @@ bootstrap() {
   local started=$SECONDS status=0
   # The fixture is readable by the runner and is the real bootstrap on stdin.
   # shellcheck disable=SC2024
-  sudo env PATH="$test_path" AGENT_USER=agent AGENT_HOME_REPO="$sandbox/agent-home" \
+  sudo --preserve-env=GH_TOKEN env PATH="$test_path" AGENT_USER=agent AGENT_HOME_REPO="$sandbox/agent-home" \
     DOTFILES_REPO="$sandbox/dotfiles" AGENT_ENV_FILE="$sandbox/agent.env" \
     bash -s -- --profile headless <"$sandbox/agent-home/bootstrap.sh" || status=$?
   printf 'Bootstrap run %s took %ss (exit %s)\n' "$1" "$((SECONDS - started))" "$status"
@@ -92,7 +97,7 @@ verified_at=$SECONDS
 home=$(getent passwd agent | cut -d: -f6)
 runtime=/run/user/$(id -u agent)
 run_as_agent() {
-  sudo -Hu agent env -C "$home" "PATH=$home/.local/bin:$home/.local/share/mise/shims:$test_path" \
+  sudo -Hu agent env -C "$home" -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME -u XDG_STATE_HOME "PATH=$home/.local/bin:$home/.local/share/mise/shims:$test_path" \
     XDG_RUNTIME_DIR="$runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" "$@"
 }
 for tool in claude codex agy opencode node pnpm uv goat2; do

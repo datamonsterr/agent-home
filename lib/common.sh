@@ -231,7 +231,7 @@ tool_field() { jq -r --arg n "$1" --arg f "$2" '.tools[] | select(.name==$n) | .
 
 # Emit the concrete version, followed by release metadata for verified downloads.
 resolve_version() {
-  local name=$1 pin version repo tag=v release='' arch url cmd
+  local name=$1 pin version repo tag=v release='' arch url cmd token
   pin=$(tool_field "$name" version) || return
   if [ "$DRY_RUN" = 1 ]; then printf '%s\n' "$pin"; return; fi
   case "$name" in
@@ -252,8 +252,11 @@ resolve_version() {
       esac
       url="https://api.github.com/repos/$repo/releases"
       if [ "$pin" = latest ]; then url+=/latest; else url+="/tags/$tag$pin"; fi
-      if [ -n "${GH_TOKEN:-}" ]; then
-        release=$(install_env curl -fsS -H @- "$url" <<<"Authorization: Bearer $GH_TOKEN") || return
+      # Anonymous requests share a low rate limit per IP, so use the GitHub CLI login if there is one.
+      token=${GH_TOKEN:-}
+      if [ -z "$token" ] && have gh; then token=$(install_env gh auth token -h github.com 2>/dev/null || :); fi
+      if [ -n "$token" ]; then
+        release=$(install_env curl -fsS -H @- "$url" <<<"Authorization: Bearer $token") || return
       else
         release=$(install_env curl -fsS "$url") || return
       fi
