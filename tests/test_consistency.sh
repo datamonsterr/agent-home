@@ -21,7 +21,6 @@ b=$fail
 while IFS= read -r f; do
   if ! HOME=/tmp/test-home AH_BIN_DIR=/tmp/test-home/.local/bin \
      XDG_CONFIG_HOME=/tmp/test-home/.config XDG_DATA_HOME=/tmp/test-home/.local/share \
-     OPENROUTER_API_KEY=dummy CONTEXT7_API_KEY=dummy \
      HF_TOKEN=dummy \
      envsubst <"$f" | jq empty 2>/dev/null; then
     err "template does not render to valid JSON: $f"
@@ -47,7 +46,7 @@ env_example_vars=$(grep -E '^[A-Z0-9_]+=' .env.example | cut -d= -f1 | sort -u)
 while IFS= read -r v; do
   [ -n "$v" ] || continue
   grep -qx "$v" <<<"$env_example_vars" || err "env var $v from manifests missing in .env.example"
-done < <(jq -r '(.tools[]?.env[]?, .servers[]?.env[]?)' manifest/tools.json manifest/mcp.json | sort -u)
+done < <(jq -r '(.tools[]?.env[]?, .servers[]?.optional_header_from_env[]?)' manifest/tools.json manifest/mcp.json | sort -u)
 [ "$fail" -eq "$b" ] && pass "tool components and manifest env vars match .env.example"
 
 echo "==> 5. Validate skills/manifest.json vs skills/bank/"
@@ -102,9 +101,9 @@ fi
 [ "$fail" -eq "$b" ] && pass "skills/manifest.json, notices, and skills/bank/ are 100% consistent"
 
 echo "==> 6. Validate setup.sh --list and --dry-run in clean HOME"
-./setup.sh --list >/dev/null || err "setup.sh --list failed"
 tmp_home=$(mktemp -d)
 trap 'rm -rf "$tmp_home"' EXIT
+HOME="$tmp_home" ./setup.sh --list >/dev/null || err "setup.sh --list failed"
 HOME="$tmp_home" XDG_CONFIG_HOME="$tmp_home/.config" XDG_DATA_HOME="$tmp_home/.local/share" \
   ./setup.sh --dry-run >/dev/null || err "setup.sh --dry-run failed"
 HOME="$tmp_home" XDG_CONFIG_HOME="$tmp_home/.config" XDG_DATA_HOME="$tmp_home/.local/share" \
@@ -160,12 +159,12 @@ for version in first second; do
 done
 grep -qx first "$work"/config.agent-home-bak.*
 grep -qx second "$work"/config.agent-home-bak.*
-export OPENROUTER_API_KEY=fixture-value
+export HF_TOKEN=fixture-value
 printf '%s\n' 'CONTEXT7_API_KEY=fixture-context' > "$work/setup.env"
-printf '\r\n  \r\n%s\r\n' 'ZAI_API_KEY=fixture-zai' 'TTS_SERVER_REPO=fixture-tts' 'TTS_SERVER_REF=fixture-ref' >> "$work/setup.env"
-printf '%s\n' '${CONTEXT7_API_KEY}' > "$work/template"
+printf '\r\n  \r\n%s\r\n' 'ZAI_API_KEY=fixture-zai' 'OPENROUTER_API_KEY=fixture-router' 'TTS_SERVER_REPO=fixture-tts' 'TTS_SERVER_REF=fixture-ref' >> "$work/setup.env"
+printf '%s\n' '${HF_TOKEN}' > "$work/template"
 load_env "$work/setup.env" 2>"$work/env-warnings"
-for retired in ZAI_API_KEY TTS_SERVER_REPO TTS_SERVER_REF; do
+for retired in ZAI_API_KEY OPENROUTER_API_KEY TTS_SERVER_REPO TTS_SERVER_REF; do
   grep -Fq "ignoring retired variable $retired" "$work/env-warnings"
   test ! -v "$retired"
 done
@@ -173,27 +172,9 @@ if grep -Fq fixture- "$work/env-warnings"; then
   echo 'retired .env warning exposed a value' >&2
   exit 1
 fi
-bash -c 'test -z "${OPENROUTER_API_KEY+x}${CONTEXT7_API_KEY+x}"'
-test "$(render "$work/template")" = fixture-context
-run_sh 'test -z "${OPENROUTER_API_KEY+x}"'
-(
-  # shellcheck source=components/mcp.sh
-  . "$AH_ROOT/components/mcp.sh"
-  CONTEXT7_API_KEY=fixture-context7
-  OPENROUTER_API_KEY=fixture-openrouter
-  mkdir -p "$work/claude-bin"
-  cat >"$work/claude-bin/claude" <<'CLAUDE'
-#!/bin/bash
-if [ "$2" = list ]; then exit 0; fi
-printf '%s\n' "$@" >>"$HOME/claude-argv"
-CLAUDE
-  chmod +x "$work/claude-bin/claude"
-  export PATH="$work/claude-bin:$PATH"
-  main
-  grep -Fxq 'CONTEXT7_API_KEY: ${CONTEXT7_API_KEY}' "$work/claude-argv"
-  grep -Fxq 'Authorization: Bearer ${OPENROUTER_API_KEY}' "$work/claude-argv"
-  ! grep -Fq 'fixture-' "$work/claude-argv"
-)
+bash -c 'test -z "${HF_TOKEN+x}${CONTEXT7_API_KEY+x}"'
+test "$(render "$work/template")" = fixture-value
+run_sh 'test -z "${HF_TOKEN+x}"'
 (
   export XDG_RUNTIME_DIR="$work/memory-runtime"
   # Load the functions without starting the daemon or signaling a process.
@@ -216,9 +197,9 @@ if run_sh 'false | true'; then
   echo 'installer pipeline ignored a failing command' >&2
   exit 1
 fi
-write_secret_env "$work/secret.env" OPENROUTER_API_KEY
+write_secret_env "$work/secret.env" HF_TOKEN
 chmod 644 "$work/secret.env"
-write_secret_env "$work/secret.env" OPENROUTER_API_KEY
+write_secret_env "$work/secret.env" HF_TOKEN
 test "$(stat -c '%a' "$work/secret.env")" = 600
 
 tool_field() {

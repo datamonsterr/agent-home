@@ -32,7 +32,7 @@ Every session of every tool loads this file, so keep it short:
 | What | Where |
 | --- | --- |
 | Tool settings and hooks | `config/<tool>/`, applied by `components/configs.sh` |
-| MCP servers | `manifest/mcp.json` |
+| MCP servers | Register in GOAT. See `manifest/mcp.json`. Never add them to an agent's own config. Antigravity does not receive them from GOAT. |
 | Skills | `skills/manifest.json` |
 
 The repository is public. Never add hostnames, IP addresses, emails, tokens or private project names.

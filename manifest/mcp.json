@@ -1,36 +1,19 @@
 {
-  "_doc": "MCP servers the agents use. `harnesses` says where each is registered, `registered_by` says by whom. Secrets come from .env and are never written to this file.",
+  "_doc": "MCP servers used in GOAT. GOAT passes them to Claude, Codex and OpenCode.",
   "servers": [
     {
       "name": "context7",
       "transport": "http",
       "url": "https://mcp.context7.com/mcp",
-      "headers": { "CONTEXT7_API_KEY": "${CONTEXT7_API_KEY}" },
-      "env": ["CONTEXT7_API_KEY"],
-      "harnesses": ["claude", "codex", "opencode", "agy"],
-      "registered_by": "components/mcp.sh (all four harnesses)",
-      "install": "none (remote)",
+      "optional_header_from_env": { "Context7-API-Key": "CONTEXT7_API_KEY" },
+      "registered_by": "components/mcp.sh in GOAT 2",
       "repo": "https://github.com/upstash/context7"
-    },
-    {
-      "name": "openrouter",
-      "transport": "http",
-      "url": "https://mcp.openrouter.ai/mcp",
-      "headers": { "Authorization": "Bearer ${OPENROUTER_API_KEY}" },
-      "env": ["OPENROUTER_API_KEY"],
-      "harnesses": ["claude"],
-      "registered_by": "components/mcp.sh",
-      "install": "none (remote)",
-      "repo": "https://openrouter.ai/docs"
     },
     {
       "name": "cloudflare",
       "transport": "http",
       "url": "https://mcp.cloudflare.com/mcp",
-      "env": [],
-      "harnesses": ["claude"],
-      "registered_by": "Claude plugin cloudflare@cloudflare (browser OAuth)",
-      "install": "none (remote, OAuth)",
+      "registered_by": "Connect in GOAT Settings > Skills & MCP, or use the Claude plugin cloudflare@cloudflare (browser OAuth)",
       "repo": "https://github.com/cloudflare/skills"
     }
   ]

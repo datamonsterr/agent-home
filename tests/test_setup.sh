@@ -292,7 +292,7 @@ template_render_environment() {
   cat >"$fixture/bin/envsubst" <<'EOF'
 #!/bin/bash
 set -eu
-test "$OPENROUTER_API_KEY" = fixture-render-only
+test "$HF_TOKEN" = fixture-render-only
 test "$HOME" != ''
 printf 'renderer invoked\n' >"$HOME/render-proof"
 for name in AWS_SECRET_ACCESS_KEY NPM_TOKEN CONTEXT7_API_KEY ARBITRARY_MARKER_SECRET; do
@@ -303,11 +303,11 @@ exec /usr/bin/envsubst "$@"
 EOF
   chmod +x "$fixture/bin/envsubst"
   # shellcheck disable=SC2016
-  printf '%s\n' '{"path":"$HOME","key":"${OPENROUTER_API_KEY}"}' >"$fixture/input.tmpl"
+  printf '%s\n' '{"path":"$HOME","key":"${HF_TOKEN}"}' >"$fixture/input.tmpl"
   # shellcheck disable=SC2016
   env -i HOME="$fixture/home" PATH="$fixture/bin:/usr/bin:/bin" TMPDIR="$fixture/tmp" AH_ROOT="$ROOT" \
     AWS_SECRET_ACCESS_KEY=fixture-ambient NPM_TOKEN=fixture-ambient CONTEXT7_API_KEY=fixture-unused \
-    ARBITRARY_MARKER_SECRET=fixture-ambient OPENROUTER_API_KEY=fixture-render-only \
+    ARBITRARY_MARKER_SECRET=fixture-ambient HF_TOKEN=fixture-render-only \
     bash -euc '. "$AH_ROOT/lib/common.sh"; place_config_file "$1" "$HOME/config.json" 0600' _ "$fixture/input.tmpl" \
     >"$fixture/setup.log" 2>&1 || fail 'template fixture could not render'
   [ -f "$fixture/home/render-proof" ] || fail 'template fixture never reached envsubst'
@@ -352,67 +352,6 @@ claude_admission() {
   setup --only configs || fail 'setup rejected an existing usable admission hook'
   jq -e --arg hook "$hook" '[.hooks.PreToolUse[].hooks[].command | select(endswith("/heavy-gate") | not)] | sort == ([$hook,"agent-hook","user-hook"] | sort)' \
     "$claude/settings.json" >/dev/null || fail 'usable hook or existing user hooks were lost or duplicated'
-}
-
-mcp_destinations() {
-  local agy="$fixture/home/.gemini/config/mcp_config.json"
-  local oc="$fixture/home/.config/opencode/opencode.json" codex="$fixture/home/.codex/config.toml"
-  local path changed=0
-  mkdir -p "$(dirname "$agy")" "$(dirname "$oc")" "$(dirname "$codex")"
-  printf '#!/bin/bash\nexit 0\n' >"$fixture/bin/claude"
-  chmod +x "$fixture/bin/claude"
-  printf '%s\n' '{"mcpServers":{"context7":{"serverUrl":"https://example.invalid/agy","headers":{"CONTEXT7_API_KEY":"user-defined"},"oauth":true}}}' >"$agy"
-  printf '%s\n' '{"mcp":{"servers":{"context7":{"type":"remote","url":"https://example.invalid/opencode","headers":{"CONTEXT7_API_KEY":"user-defined"},"oauth":{"clientId":"example"}}}}}' >"$oc"
-  printf '%s\n' '[mcp_servers.context7]' 'url = "https://example.invalid/codex"' 'bearer_token_env_var = "USER_AUTH"' \
-    '[mcp_servers.context7.http_headers]' 'CONTEXT7_API_KEY = "user-defined"' >"$codex"
-  for path in "$agy" "$oc" "$codex"; do cp "$path" "$path.before"; done
-  mcp_setup() {
-    env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
-      CONTEXT7_API_KEY="$1" "$ROOT/setup.sh" --only mcp >"$fixture/setup.log" 2>&1
-  }
-  mcp_setup fixture-provider-key || fail 'MCP destination fixture failed'
-  for path in "$agy" "$oc" "$codex"; do
-    if ! cmp -s "$path" "$path.before"; then printf 'Custom entry changed: %s\n' "${path##*/}" >&2; changed=1; fi
-  done
-  [ "$changed" -eq 0 ] || fail 'setup changed custom MCP endpoints or auth policy'
-
-  # An official URL with existing OAuth is also a user choice.
-  jq '.mcp.servers.context7.url = "https://mcp.context7.com/mcp"' "$oc.before" >"$oc"
-  cp "$oc" "$oc.before"
-  mcp_setup fixture-provider-key || fail 'MCP setup rejected an existing OAuth entry'
-  cmp -s "$oc" "$oc.before" || fail 'official URL did not preserve existing OAuth policy'
-
-  printf '%s\n' 'mcp_servers."context7" = { url = "https://example.invalid/codex", http_headers = { Authorization = "user-auth" } }' >"$codex"
-  cp "$codex" "$codex.before"
-  mcp_setup fixture-provider-key || fail 'MCP setup failed on a quoted Codex declaration'
-  cmp -s "$codex" "$codex.before" || fail 'setup changed a quoted Codex declaration'
-
-  unlink "$agy"
-  printf '%s\n' '{}' >"$oc"
-  printf '%s\n' 'model = "user-model"' >"$codex"
-  mcp_setup fixture-provider-key || fail 'setup failed to configure missing MCP entries'
-  jq -e '.mcpServers.context7 | .serverUrl == "https://mcp.context7.com/mcp" and .headers.CONTEXT7_API_KEY == "fixture-provider-key"' "$agy" >/dev/null \
-    || fail 'missing Antigravity provider was not registered on the trusted endpoint'
-  jq -e '.mcp.servers.context7 | .url == "https://mcp.context7.com/mcp" and (.oauth == false) and .headers.CONTEXT7_API_KEY == "fixture-provider-key"' "$oc" >/dev/null \
-    || fail 'missing OpenCode provider was not registered with the intended auth policy'
-  python3 - "$codex" <<'PY' || fail 'missing Codex provider was not registered on the trusted endpoint'
-import sys, tomllib
-with open(sys.argv[1], 'rb') as file:
-    config = tomllib.load(file)
-server = config['mcp_servers']['context7']
-assert config['model'] == 'user-model'
-assert server['url'] == 'https://mcp.context7.com/mcp'
-assert server['http_headers'] == {'CONTEXT7_API_KEY': 'fixture-provider-key'}
-PY
-  for path in "$agy" "$oc" "$codex"; do
-    [ "$(stat -c %a "$path")" = 600 ] || fail 'keyed MCP config lost its private mode'
-    cp "$path" "$path.before"
-  done
-  mcp_setup fixture-other-key || fail 'MCP rerun failed'
-  for path in "$agy" "$oc" "$codex"; do
-    cmp -s "$path" "$path.before" || fail 'MCP rerun changed an existing credential policy'
-  done
-  if grep -Eq 'fixture-(provider|other)-key' "$fixture/setup.log"; then fail 'MCP setup logged a fixture credential'; fi
 }
 
 config_directory_links() {
@@ -487,7 +426,7 @@ active_opencode_config() {
   local active="$fixture/home/.config/opencode/opencode.json"
   mkdir -p "$(dirname "$active")"
   printf '{"model":"fixture/user-model","agents":{"explorer":{"model":"fixture/agent-model"}},"mcp":{"servers":{"context7":{"type":"remote","disabled":true}}}}\n' >"$active"
-  setup --only configs,mcp || fail 'active OpenCode config fixture failed to run'
+  setup --only configs || fail 'active OpenCode config fixture failed to run'
   jq -e '.model == "fixture/user-model" and .agents.explorer.model == "fixture/agent-model" and .mcp.servers.context7.disabled == true' "$active" >/dev/null \
     || fail 'default setup changed the active OpenCode model or user MCP value'
   jq -e '.agents.explorer.description != null and .permissions[0].effect == "ask"' "$active" >/dev/null \
@@ -542,70 +481,109 @@ EOF
   if grep -Eq 'fixture-ambient-value|fixture-token-input' "$fixture/setup.log"; then fail 'setup logged a fixture secret'; fi
 }
 
-claude_mcp_environment() {
-  mkdir -p "$fixture/runtime" "$fixture/claude-config"
-  cat >"$fixture/bin/claude" <<'EOF'
+goat_mcp_registration() {
+  local home="$fixture/home" state="$fixture/home/servers.json"
+  local unpacked="$fixture/home/.local/opt/GOAT-2-fixture/resources/bin"
+  local bundled="$fixture/home/.local/opt/goat2/resources/bin"
+  local repo="$fixture/repo" tool url='https://mcp.context7.com/mcp'
+  mkdir -p "$fixture/runtime" "$repo" "$unpacked" "$bundled"
+  cp "$ROOT/setup.sh" "$repo/"
+  for tool in lib components manifest; do ln -s "$ROOT/$tool" "$repo/$tool"; done
+  for tool in date dirname env jq; do ln -s "$(type -P "$tool")" "$fixture/bin/$tool"; done
+  cat >"$unpacked/goat2" <<'EOF'
 #!/bin/bash
 set -eu
-test "$CLAUDE_CONFIG_DIR" = "${HOME%/*}/claude-config"
+printf '%s\n' "$@" >>"$HOME/goat-argv"
 test "$XDG_RUNTIME_DIR" = "${HOME%/*}/runtime"
 test "$DBUS_SESSION_BUS_ADDRESS" = "unix:path=$XDG_RUNTIME_DIR/bus"
-test "$1" = mcp
-case "$2" in
-  list) phase=list ;;
-  add)
-    test "$3 $4 $5 $6 $9" = '--scope user --transport http --header'
-    case "$7 $8 ${10}" in
-      'context7 https://mcp.context7.com/mcp CONTEXT7_API_KEY: ${CONTEXT7_API_KEY}') phase=add-context7 ;;
-      'openrouter https://mcp.openrouter.ai/mcp Authorization: Bearer ${OPENROUTER_API_KEY}') phase=add-openrouter ;;
+for name in AWS_SECRET_ACCESS_KEY NPM_TOKEN GH_TOKEN ARBITRARY_MARKER_SECRET; do
+  test ! -v "$name"
+done
+mode=''
+if [ -f "$HOME/goat-mode" ]; then read -r mode <"$HOME/goat-mode"; fi
+case "$*" in
+  'mcp list --json')
+    test ! -v CONTEXT7_API_KEY
+    if [ "$mode" = stopped ]; then
+      printf '%s\n' '{"status":"error","code":"host_not_running"}' >&2
+      exit 1
+    fi
+    if [ -f "$HOME/servers.json" ]; then
+      printf '%s\n' "$(<"$HOME/servers.json")"
+    else
+      printf '%s\n' '{"status":"ok","servers":[]}'
+    fi ;;
+  'mcp add context7 --http https://mcp.context7.com/mcp '*)
+    test "${!#}" = --json
+    header_keys='[]'
+    headers='{}'
+    case "$#" in
+      6) test ! -v CONTEXT7_API_KEY ;;
+      8)
+        test "$6 $7" = '--header-from-env Context7-API-Key=CONTEXT7_API_KEY'
+        test "$CONTEXT7_API_KEY" = fixture-context-secret
+        header_keys='["Context7-API-Key"]'
+        headers='{"Context7-API-Key":"[redacted]"}' ;;
       *) exit 2 ;;
-    esac ;;
+    esac
+    if [ "$mode" = add-error ]; then
+      printf '{"status":"error","code":"registration_failed","message":"%s"}\n' "$CONTEXT7_API_KEY" >&2
+      exit 1
+    fi
+    printf '{"status":"ok","servers":[{"name":"context7","transport":"http","enabled":true,"url":"%s","headerKeys":%s,"headers":%s}]}\n' \
+      "$5" "$header_keys" "$headers" >"$HOME/servers.json"
+    printf '%s\n' '{"status":"ok"}' ;;
   *) exit 2 ;;
 esac
-printf '%s\n' "$phase" >>"$HOME/claude-calls"
-for name in AWS_SECRET_ACCESS_KEY NPM_TOKEN ARBITRARY_MARKER_SECRET CONTEXT7_API_KEY OPENROUTER_API_KEY; do
-  if [[ -v $name ]]; then printf '%s %s\n' "$phase" "$name" >>"$HOME/claude-inherited"; fi
-done
-if [ "$phase" != list ]; then
-  config="$CLAUDE_CONFIG_DIR/.claude.json"
-  [ -f "$config" ] || printf '{}\n' >"$config"
-  jq --arg name "$7" --arg url "$8" --arg header "${10}"     '.mcpServers[$name] = {url:$url, header:$header}' "$config" >"$config.next"
-  mv "$config.next" "$config"
-fi
 EOF
-  chmod +x "$fixture/bin/claude"
-  local pass config="$fixture/claude-config/.claude.json"
-  for pass in first rerun malformed unknown linked; do
-    case "$pass" in
-      malformed) printf '{broken\n' >"$config" ;;
-      unknown) printf '{"mcpServers":null}\n' >"$config" ;;
-      linked)
-        mv "$config" "$fixture/external-claude-config"
-        ln -s "$fixture/external-claude-config" "$config" ;;
-    esac
-    if [ -f "$config" ] && [ "$pass" != rerun ]; then cp "$config" "$fixture/config.before"; fi
-    env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
-      CLAUDE_CONFIG_DIR="$fixture/claude-config" XDG_RUNTIME_DIR="$fixture/runtime" \
-      DBUS_SESSION_BUS_ADDRESS="unix:path=$fixture/runtime/bus" \
-      AWS_SECRET_ACCESS_KEY=fixture-ambient-value NPM_TOKEN=fixture-ambient-value \
-      ARBITRARY_MARKER_SECRET=fixture-ambient-value CONTEXT7_API_KEY=fixture-context \
-      OPENROUTER_API_KEY=fixture-openrouter "$ROOT/setup.sh" --only mcp \
-      >"$fixture/setup-$pass.log" 2>&1 || fail 'Claude MCP fixture failed to register'
-    case "$pass" in
-      malformed|unknown|linked)
-        cmp -s "$config" "$fixture/config.before" || fail 'setup changed protected or unreadable Claude MCP inventory' ;;
-    esac
+  chmod +x "$unpacked/goat2"
+
+  mcp_setup() {
+    local pass=$1 key=$2
+    shift 2
+    printf 'CONTEXT7_API_KEY=%s\n' "$key" >"$repo/.env"
+    env -i HOME="$home" TMPDIR="$fixture/tmp" PATH="$fixture/bin" \
+      XDG_RUNTIME_DIR="$fixture/runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$fixture/runtime/bus" \
+      AWS_SECRET_ACCESS_KEY=fixture-ambient NPM_TOKEN=fixture-ambient GH_TOKEN=fixture-ambient \
+      ARBITRARY_MARKER_SECRET=fixture-ambient \
+      "$repo/setup.sh" --only mcp "$@" >"$fixture/mcp-$pass.log" 2>&1
+  }
+  mcp_setup preview fixture-context-secret --dry-run || fail 'MCP preview failed'
+  [[ ! -e "$home/goat-argv" && ! -e "$state" ]] || fail 'MCP preview called GOAT'
+  mcp_setup keyless '' || fail 'keyless GOAT registration failed'
+  jq -e --arg url "$url" '.servers[0] | .enabled and .url == $url and .headerKeys == []' "$state" >/dev/null \
+    || fail 'keyless setup did not enable Context7'
+
+  mv "$unpacked/goat2" "$bundled/goat2"
+  mcp_setup keyed fixture-context-secret || fail 'GOAT registration did not accept the key'
+  jq -e '.servers[0].headerKeys == ["Context7-API-Key"]' "$state" >/dev/null || fail 'GOAT did not receive the key header'
+  mv "$bundled/goat2" "$fixture/bin/goat2"
+  cp "$state" "$fixture/registered"
+  mcp_setup repeat fixture-context-secret || fail 'GOAT registration failed on rerun'
+  cmp -s "$state" "$fixture/registered" || fail 'rerun changed the registration'
+
+  local variant
+  for variant in '.enabled = false' '.url = "https://example.invalid/custom"'; do
+    jq ".servers[0] |= (.headerKeys = [] | .headers = {} | $variant)" "$fixture/registered" >"$state"
+    cp "$state" "$fixture/before"
+    mcp_setup existing fixture-context-secret || fail 'setup failed with a custom or disabled server'
+    cmp -s "$state" "$fixture/before" || fail 'setup replaced a custom or disabled server'
   done
-  [ -L "$config" ] || fail 'setup replaced a linked Claude inventory'
-  [ "$(cat "$fixture/home/claude-calls")" = $'add-context7\nadd-openrouter' ] \
-    || fail 'Claude MCP inventory did not preserve regular and repeat registration'
-  if [ -e "$fixture/home/claude-inherited" ]; then
-    printf 'Inherited variable names by operation:\n' >&2
-    sort -u "$fixture/home/claude-inherited" >&2
-    fail 'Claude MCP setup inherited credentials'
-  fi
-  if grep -Eq 'fixture-(ambient-value|context|openrouter)' "$fixture"/setup-*.log; then
-    fail 'Claude MCP setup logged a fixture secret'
+  [ "$(grep -Fxc add "$home/goat-argv")" = 2 ] || fail 'setup called add after the keyed upgrade'
+
+  printf 'stopped\n' >"$home/goat-mode"
+  mcp_setup stopped fixture-context-secret || fail 'setup failed when the GOAT host was stopped'
+  grep -Fq 'GOAT 2 is not running' "$fixture/mcp-stopped.log" || fail 'setup omitted the stopped-host warning'
+  grep -Fq './setup.sh --only mcp' "$fixture/mcp-stopped.log" || fail 'setup omitted the retry command'
+  printf 'add-error\n' >"$home/goat-mode"
+  printf '%s\n' '{"status":"ok","servers":[]}' >"$state"
+  if mcp_setup failure fixture-context-secret; then fail 'setup hid an add failure'; fi
+  grep -Fq 'registration_failed' "$fixture/mcp-failure.log" || fail 'setup omitted the error code'
+  mv "$fixture/bin/goat2" "$fixture/goat2.off"
+  mcp_setup missing '' || fail 'setup failed without the GOAT CLI'
+  grep -Fq './setup.sh --only mcp' "$fixture/mcp-missing.log" || fail 'setup omitted the missing-CLI retry command'
+  if grep -Fq 'fixture-context-secret' "$home/goat-argv" "$fixture"/mcp-*.log; then
+    fail 'setup exposed the Context7 key in argv or logs'
   fi
 }
 
@@ -651,14 +629,14 @@ if [ "$#" -eq 0 ]; then
   set -- heavy_gate_hooks skip symlink dry_run_probes tool_versions installer_environment \
     config_directory_links config_root_aliases backup_preview backup_preview_no_envsubst only_csv skip_csv \
     claude_instructions active_opencode_config nested_config_root systemd_environment \
-    claude_mcp_environment claude_admission mcp_destinations template_render_environment
+    goat_mcp_registration claude_admission template_render_environment
 fi
 for test_case in "$@"; do
   reset_fixture
   case "$test_case" in
     heavy_gate_hooks|skip|symlink|dry_run_probes|tool_versions|installer_environment) "$test_case" ;;
     config_directory_links|config_root_aliases|active_opencode_config|nested_config_root) "$test_case" ;;
-    claude_mcp_environment|claude_admission|mcp_destinations|template_render_environment) "$test_case" ;;
+    goat_mcp_registration|claude_admission|template_render_environment) "$test_case" ;;
     claude_instructions) active_claude_config ;;
     systemd_environment) systemd_environment ;;
     backup_preview|backup_preview_no_envsubst) backup_preview ;;

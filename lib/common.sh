@@ -29,6 +29,15 @@ warn() { printf '  %swarn%s %s\n' "$C_Y" "$C_0" "$*" >&2; }
 die()  { printf '%serror:%s %s\n' "$C_R" "$C_0" "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
+goat2_path() {
+  local cli
+  type -P goat2 && return 0
+  for cli in "$HOME/.local/opt/goat2/resources/bin/goat2" "$HOME"/.local/opt/GOAT-2-*/resources/bin/goat2; do
+    if [ -x "$cli" ]; then printf '%s\n' "$cli"; return 0; fi
+  done
+  return 1
+}
+
 # redact TEXT: replace the value of every secret variable with ${NAME}, so
 # dry-run output and logs never show a key.
 redact() {
@@ -100,7 +109,7 @@ backup() {
 # Variables allowed in templates. Only these are substituted; any other `$`
 # text (shell snippets inside JSON, etc.) is left untouched.
 # shellcheck disable=SC2016
-AH_TEMPLATE_VARS='${HOME} ${AH_BIN_DIR} ${XDG_CONFIG_HOME} ${XDG_DATA_HOME} ${OPENROUTER_API_KEY} ${CONTEXT7_API_KEY} ${HF_TOKEN} ${RESTIC_PASSWORD_FILE} ${RESTIC_LOCAL_REPO} ${RESTIC_OFFSITE_REPO}'
+AH_TEMPLATE_VARS='${HOME} ${AH_BIN_DIR} ${XDG_CONFIG_HOME} ${XDG_DATA_HOME} ${HF_TOKEN} ${RESTIC_PASSWORD_FILE} ${RESTIC_LOCAL_REPO} ${RESTIC_OFFSITE_REPO}'
 
 # render TEMPLATE: print the template with allowed ${VARS} substituted.
 render() {
@@ -392,7 +401,7 @@ load_env() {
     [[ "$line" == *=* ]] || die 'expected KEY=VALUE in .env'
     k=${line%%=*}
     case "$k" in
-      TTS_SERVER_REPO|TTS_SERVER_REF|ZAI_API_KEY) warn "ignoring retired variable $k in .env"; continue ;;
+      TTS_SERVER_REPO|TTS_SERVER_REF|ZAI_API_KEY|OPENROUTER_API_KEY) warn "ignoring retired variable $k in .env"; continue ;;
     esac
     case " $AH_SECRET_VARS $AH_SETUP_OPTIONS " in
       *" $k "*) ;;
