@@ -3,7 +3,8 @@ if [[ ${GITHUB_ACTIONS:-} != true || ${RUNNER_ENVIRONMENT:-} != github-hosted ]]
   printf 'The replication test requires a GitHub-hosted Actions runner.\n' >&2
   exit 1
 fi
-set -euo pipefail
+set -Eeuo pipefail
+trap 'printf "FAIL: line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 : "${GH_TOKEN:?The replication test needs the workflow token}"
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -103,6 +104,7 @@ run_as_agent() {
 for tool in claude codex agy opencode node pnpm uv goat2; do
   # shellcheck disable=SC2016
   path=$(run_as_agent bash -c 'command -v "$1"' _ "$tool")
+  printf 'Checking %s at %s\n' "$tool" "$path"
   [[ "$path" == "$home"/.local/* ]]
   run_as_agent "$tool" --version >/dev/null
 done
