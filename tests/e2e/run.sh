@@ -122,7 +122,7 @@ sudo cmp "$sandbox"/agent.env "$home/agent-home/.env"
 
 verify=$(run_as_agent "$home/agent-home/setup.sh" --verify 2>&1) || { printf '%s\n' "$verify"; false; }
 printf '%s\n' "$verify"
-for check in 'goat2-host.service active' 'GOAT core skills' 'skill library index' \
+for check in 'goat2-host.service active' 'GOAT Context7 MCP enabled' 'GOAT core skills' 'skill library index' \
   'mem-guard.service enabled and active' 'cargo-target-prune.timer enabled and active' 'disk-clean.timer enabled and active'; do
   grep -Fq "ok $check" <<<"$verify"
 done

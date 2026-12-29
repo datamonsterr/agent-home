@@ -9,20 +9,25 @@ cp "$root/setup.sh" "$fixture/src/"
 for path in lib components config manifest systemd bin skills; do ln -s "$root/$path" "$fixture/src/$path"; done
 : >"$fixture/src/.env"
 
-# Record variable names only. Keep executing the real utilities.
-for utility in dirname date jq; do
+# Record variable names only. Stub GOAT and keep executing the real utilities.
+for utility in dirname date jq goat2; do
   cat >"$fixture/bin/$utility" <<'SH'
 #!/bin/bash
 set -eu
 tool=${0##*/}
 printf '%s\n' "$tool" >>"${HOME%/*}/utility-calls"
-for name in ANTHROPIC_API_KEY NPM_TOKEN AWS_SECRET_ACCESS_KEY FIXTURE_ARBITRARY_SECRET CONTEXT7_API_KEY OPENROUTER_API_KEY GH_TOKEN; do
+for name in ANTHROPIC_API_KEY NPM_TOKEN AWS_SECRET_ACCESS_KEY FIXTURE_ARBITRARY_SECRET CONTEXT7_API_KEY GH_TOKEN; do
   if [[ -v $name ]]; then printf '%s %s\n' "$tool" "$name" >>"${HOME%/*}/utility-inherited"; fi
 done
 if /usr/bin/printenv fixture.arbitrary >/dev/null; then printf '%s %s\n' "$tool" fixture.arbitrary >>"${HOME%/*}/utility-inherited"; fi
 test "$XDG_CONFIG_HOME" = "${HOME%/*}/config"
 test "$XDG_DATA_HOME" = "${HOME%/*}/data"
 test "$XDG_RUNTIME_DIR" = "${HOME%/*}/runtime"
+if [ "$tool" = goat2 ]; then
+  test "$*" = 'mcp list --json'
+  printf '%s\n' '{"status":"ok","servers":[{"name":"context7","enabled":true}]}'
+  exit 0
+fi
 exec "/usr/bin/$tool" "$@"
 SH
   chmod +x "$fixture/bin/$utility"
@@ -31,14 +36,12 @@ done
 printf '#!/bin/bash\nexit 1\n' >"$fixture/bin/systemctl"
 chmod +x "$fixture/bin/systemctl"
 
-mkdir -p "$fixture/home/.gemini/config"
-printf '%s\n' '{"mcpServers":{"context7":{"headers":{"CONTEXT7_API_KEY":"fixture-configured"}}}}' >"$fixture/home/.gemini/config/mcp_config.json"
 setup() {
   env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
     XDG_CONFIG_HOME="$fixture/config" XDG_DATA_HOME="$fixture/data" XDG_RUNTIME_DIR="$fixture/runtime" \
     ANTHROPIC_API_KEY=fixture-ambient NPM_TOKEN=fixture-ambient AWS_SECRET_ACCESS_KEY=fixture-ambient \
     FIXTURE_ARBITRARY_SECRET=fixture-ambient fixture.arbitrary=fixture-ambient \
-    CONTEXT7_API_KEY=fixture-context OPENROUTER_API_KEY=fixture-router GH_TOKEN=fixture-github \
+    CONTEXT7_API_KEY=fixture-context GH_TOKEN=fixture-github \
     "$fixture/src/setup.sh" "$@"
 }
 
@@ -70,9 +73,10 @@ for name in "$@"; do
     verify)
       grep -Fxq date "$fixture/utility-calls"
       grep -Fxq jq "$fixture/utility-calls"
-      grep -Fq 'ok agy authenticated Context7 MCP' "$fixture/$name.log" ;;
+      grep -Fxq goat2 "$fixture/utility-calls"
+      grep -Fq 'ok GOAT Context7 MCP enabled' "$fixture/$name.log" ;;
   esac
-  if grep -Eq 'fixture-(ambient|context|router|github)' "$fixture/$name.log"; then
+  if grep -Eq 'fixture-(ambient|context|github)' "$fixture/$name.log"; then
     printf 'FAIL: %s printed a setup value\n' "$name" >&2
     failures=$((failures + 1))
   fi

@@ -44,7 +44,7 @@ jobs:
         run: bash tests/test_bootstrap.sh
       - name: Test heavy job controls
         run: bash tests/test_heavy.sh
-      - name: Test keyless install and keyed reruns
+      - name: Test setup reruns and installer failures
         run: bash tests/test_setup_rerun.sh
       - name: Test skill install and search
         run: python3 tests/test_skills.py

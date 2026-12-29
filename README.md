@@ -38,13 +38,15 @@ Without supplied credentials, follow the Tailscale and GitHub CLI login prompts 
 
 Bootstrap installs base packages and Tailscale, sets up the agent account and systemd linger, authenticates GitHub CLI, and clones both repos. It runs the dotfiles installer as root on the `headless` branch in `~/dotfiles`, or as the desktop user on the `main` branch in `~/dotfiles-debian`.
 
-Agent-home installs the CLIs and their configs, verified GOAT 2, the skill library and GOAT core skills, configured MCP providers, and user services for heavy jobs, memory and disk cleanup. Headless uses the GOAT 2 host service. Laptop installs the desktop app under `~/.local/opt` and adds a launcher, Rust tooling, the cargo-heavy shim, and sccache. GOAT 2 manages updates for existing installs.
+Agent-home installs the CLIs and their configs, verified GOAT 2, the skill library and GOAT core skills, and user services for heavy jobs, memory and disk cleanup. Headless uses the GOAT 2 host service. Laptop installs the desktop app under `~/.local/opt` and adds a launcher, Rust tooling, the cargo-heavy shim, and sccache. GOAT 2 manages updates for existing installs.
+
+Setup registers Context7 in GOAT 2. It works without a key. If you set `CONTEXT7_API_KEY`, GOAT stores it in its secret store. GOAT passes MCP servers to Claude, Codex and OpenCode. Antigravity does not receive them. Connect Cloudflare in GOAT Settings > Skills & MCP or use the existing Claude plugin.
 
 ## After setup
 
 - As the agent user, sign into the harnesses you use with `claude`, `codex login`, `agy`, or `opencode auth login`.
-- Pair the new machine from the GOAT app if it is still unpaired. On a laptop, open GOAT 2 from the application menu.
-- Inspect the installation with `cd ~/agent-home && ./setup.sh --verify`. Add `--profile laptop` for laptop checks. Provider checks can warn until you configure the corresponding keys.
+- Pair the new machine from the GOAT app if it is still unpaired. On a laptop, open GOAT 2 from the application menu and run `./setup.sh --only mcp` from the checkout if setup warned that GOAT was stopped.
+- Inspect the installation with `cd ~/agent-home && ./setup.sh --verify`. Add `--profile laptop` for laptop checks.
 
 Run `./setup.sh --list` to see components, `./setup.sh --dry-run` to preview changes, and `./setup.sh --only rust` to add Rust to a headless machine. Use `./setup.sh --only backup` to configure the optional restic service after choosing backup paths and setting up a repository.
 

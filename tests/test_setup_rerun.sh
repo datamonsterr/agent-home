@@ -9,7 +9,7 @@ export XDG_CONFIG_HOME=$HOME/.config XDG_DATA_HOME=$HOME/.local/share
 export AH_BIN_DIR=$HOME/.local/bin
 export MUTATIONS=$sandbox/mutations
 export TMPDIR=$sandbox/tmp
-unset CODEX_HOME CLAUDE_CONFIG_DIR OPENCODE_CONFIG_DIR SKILL_LIBRARY CONTEXT7_API_KEY OPENROUTER_API_KEY
+unset CODEX_HOME CLAUDE_CONFIG_DIR OPENCODE_CONFIG_DIR SKILL_LIBRARY CONTEXT7_API_KEY
 repo=$sandbox/repo
 mkdir -p "$repo" "$sandbox/stubs" "$sandbox/units" "$TMPDIR" "$AH_BIN_DIR"
 cp -R "$root"/{setup.sh,bin,components,config,lib,manifest,skills,systemd} "$repo/"
@@ -22,15 +22,7 @@ name=${0##*/}
 MUTATIONS=${TMPDIR%/tmp}/mutations
 case "$name" in
   curl|sudo|npm|git) echo "unexpected installer/network attempt: $name" >&2; exit 1 ;;
-  claude)
-    file=$HOME/.claude.json
-    test "$1 $2" = 'mcp add'
-    test "$3 $4 $5 $6 $9" = '--scope user --transport http --header'
-    [ -s "$file" ] || printf '{}\n' >"$file"
-    header=${10}
-    jq --arg name "$7" --arg url "$8" --arg nameOfHeader "${header%%:*}" --arg value "${header#*: }" '
-      .mcpServers[$name] = {type:"http",url:$url,headers:{($nameOfHeader):$value}}' "$file" >"$file.tmp"
-    mv "$file.tmp" "$file" ;;
+  goat2) exit 1 ;;
   systemctl)
     unit=${@: -1}
     case "$2" in
@@ -44,52 +36,31 @@ case "$name" in
 esac
 STUB
 chmod +x "$sandbox/stubs/dispatch"
-for tool in git curl sudo npm systemctl claude; do
+for tool in git curl sudo npm systemctl goat2; do
   ln -s dispatch "$sandbox/stubs/$tool"
 done
 
 bootstrap() {
-  "$repo/setup.sh" --only configs,mcp,services >"$1" 2>&1 ||
+  "$repo/setup.sh" --only configs,services >"$1" 2>&1 ||
     { cat "$1" >&2; return 1; }
 }
 
-bootstrap "$sandbox/keyless.log"
-grep -q 'CONTEXT7_API_KEY unset' "$sandbox/keyless.log"
-test ! -e "$HOME/.claude.json"
-test ! -e "$HOME/.gemini/config/mcp_config.json"
+bootstrap "$sandbox/first.log"
 grep -Fxq 'enabled mem-guard.service' "$MUTATIONS"
 cp "$MUTATIONS" "$sandbox/first-mutations"
-static_times() { stat -c '%y' "$HOME/.claude/settings.json" "$HOME/.codex/hooks.json" "$XDG_CONFIG_HOME/systemd/user/"*; }
-static_times >"$sandbox/pre-key-static"
-
-cat >"$repo/.env" <<KEYS
-CONTEXT7_API_KEY=fixture-context
-OPENROUTER_API_KEY=fixture-router
-KEYS
-bootstrap "$sandbox/keyed.log"
-cmp "$MUTATIONS" "$sandbox/first-mutations"
-static_times >"$sandbox/post-key-static"
-cmp "$sandbox/pre-key-static" "$sandbox/post-key-static"
-jq -e '.mcpServers.context7.headers.CONTEXT7_API_KEY == "${CONTEXT7_API_KEY}" and
-  .mcpServers.openrouter.headers.Authorization == "Bearer ${OPENROUTER_API_KEY}"' "$HOME/.claude.json" >/dev/null
-jq -e '.mcpServers.context7.headers.CONTEXT7_API_KEY == "fixture-context"' "$HOME/.gemini/config/mcp_config.json" >/dev/null
-jq -e '.mcp.servers.context7.headers.CONTEXT7_API_KEY == "fixture-context"' "$XDG_CONFIG_HOME/opencode/opencode.json" >/dev/null
-grep -F 'CONTEXT7_API_KEY = "fixture-context"' "$HOME/.codex/config.toml" >/dev/null
 
 snapshot() {
   find "$HOME" -type f -printf '%P %T@ %s\n' | sort
 }
-# Registering Context7 makes config.toml differ from its template, so one more run adds the sidecar.
-bootstrap "$sandbox/sidecar.log"
-test -f "$HOME/.codex/config.toml.agent-home"
-snapshot >"$sandbox/before-final"
+snapshot >"$sandbox/before"
+printf '%s\n' 'CONTEXT7_API_KEY=fixture-context' >"$repo/.env"
 bootstrap "$sandbox/rerun.log"
-snapshot >"$sandbox/after-final"
-diff "$sandbox/before-final" "$sandbox/after-final" >&2
+snapshot >"$sandbox/after"
+diff "$sandbox/before" "$sandbox/after" >&2
 cmp "$sandbox/first-mutations" "$MUTATIONS"
 "$repo/setup.sh" --verify >"$sandbox/verify.log" 2>&1
 grep -Fq 'ok mem-guard.service enabled and active' "$sandbox/verify.log"
-if grep -Eq 'fixture-(context|router)' "$sandbox/"*.log; then
+if grep -Fq 'fixture-context' "$sandbox/"*.log; then
   echo 'setup exposed a credential' >&2
   exit 1
 fi
@@ -183,7 +154,7 @@ if run_agents --only agents >"$sandbox/absent-claude.log" 2>&1; then
 fi
 grep -Fq "error: failed to install claude ($claude_pin)" "$sandbox/absent-claude.log"
 
-echo 'PASS: keyless install, keys-only rerun, no-op rerun, upgrade-failure fallback and secret-free doctor'
+echo 'PASS: no-op setup rerun, upgrade-failure fallback and secret-free verification'
 
 # A downloaded GOAT installer must match its release digest before execution.
 goat_home=$sandbox/goat-home
