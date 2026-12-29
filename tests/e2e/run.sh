@@ -113,13 +113,14 @@ help=$(run_as_agent goat2 --help)
 grep -Fq 'connect join <token_or_code>' <<<"$help"
 run_as_agent systemctl --user is-active --quiet goat2-host.service
 while IFS= read -r skill; do
-  test -L "$home/.goat2/skills/$skill"
-  test -f "$home/.goat2/skills/$skill/SKILL.md"
-done < <(jq -r '.core[]' "$home/agent-home/skills/manifest.json")
+  # GOAT keeps its folder private, so look as its owner.
+  run_as_agent test -L "$home/.goat2/skills/$skill" </dev/null
+  run_as_agent test -f "$home/.goat2/skills/$skill/SKILL.md" </dev/null
+done < <(jq -r '.core[]' "$root/skills/manifest.json")
 test "$(sudo stat -c '%a %U' "$home/agent-home/.env")" = '600 agent'
 sudo cmp "$sandbox"/agent.env "$home/agent-home/.env"
 
-verify=$(run_as_agent "$home/agent-home/setup.sh" --verify 2>&1)
+verify=$(run_as_agent "$home/agent-home/setup.sh" --verify 2>&1) || { printf '%s\n' "$verify"; false; }
 printf '%s\n' "$verify"
 for check in 'goat2-host.service active' 'GOAT core skills' 'skill library index' \
   'mem-guard.service enabled and active' 'cargo-target-prune.timer enabled and active' 'disk-clean.timer enabled and active'; do
