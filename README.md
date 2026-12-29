@@ -40,7 +40,7 @@ Bootstrap installs base packages and Tailscale, sets up the agent account and sy
 
 Agent-home installs the CLIs and their configs, verified GOAT 2, the skill library and GOAT core skills, and user services for heavy jobs, memory and disk cleanup. Headless uses the GOAT 2 host service. Laptop installs the desktop app under `~/.local/opt` and adds a launcher, Rust tooling, the cargo-heavy shim, and sccache. GOAT 2 manages updates for existing installs.
 
-Setup registers Context7 in GOAT 2. It works without a key. If you set `CONTEXT7_API_KEY`, GOAT stores it in its secret store. GOAT passes MCP servers to Claude, Codex and OpenCode. Antigravity does not receive them. Connect Cloudflare in GOAT Settings > Skills & MCP or use the existing Claude plugin.
+Setup registers Context7 in GOAT 2. It works without a key. If you set `CONTEXT7_API_KEY`, GOAT stores it in its secret store. GOAT passes MCP servers to Claude, Codex and OpenCode. Antigravity does not receive them. Cloudflare is connected in the GOAT desktop app under Settings > Skills & MCP. The connectors of a headless machine are read-only from another machine's app.
 
 ## After setup
 

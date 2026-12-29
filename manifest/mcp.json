@@ -12,9 +12,8 @@
     {
       "name": "cloudflare",
       "transport": "http",
-      "url": "https://mcp.cloudflare.com/mcp",
-      "registered_by": "Connect in GOAT Settings > Skills & MCP, or use the Claude plugin cloudflare@cloudflare (browser OAuth)",
-      "repo": "https://github.com/cloudflare/skills"
+      "url": "https://bindings.mcp.cloudflare.com/mcp",
+      "registered_by": "A person connects it in the GOAT desktop app under Settings > Skills & MCP"
     }
   ]
 }
