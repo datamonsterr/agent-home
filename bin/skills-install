@@ -93,13 +93,15 @@ def link_core(core):
         if old.is_symlink() and str(LIBRARY) in os.readlink(old) and old.name not in core:
             old.unlink()
     for name in core:
-        link = folder / name
+        link, target = folder / name, LIBRARY / 'skills' / name
         if link.is_symlink():
+            if os.readlink(link) == str(target):
+                continue
             link.unlink()
         elif link.exists():
             print(f'kept your own {link}')
             continue
-        link.symlink_to(LIBRARY / 'skills' / name)
+        link.symlink_to(target)
 
 
 def main(args):

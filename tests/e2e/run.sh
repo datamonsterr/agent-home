@@ -133,8 +133,9 @@ done
 snapshot() {
   for repo in agent-home dotfiles; do run_as_agent git -C "$home/$repo" rev-parse HEAD; done
   run_as_agent systemctl --user show goat2-host.service --property=InvocationID --value
+  # Codex recreates its own .codex/tmp on every start, including `codex --version`.
   sudo find "$home"/{.claude,.codex,.config/systemd,.config/opencode,.gemini,.goat2/skills,.local/bin} \
-    \( -type f -o -type l \) -printf '%P %T@ %l\n' | sort
+    -path "$home/.codex/tmp" -prune -o \( -type f -o -type l \) -printf '%P %T@ %l\n' | sort
   sudo sha256sum "$home/.local/share/skill-library/index.json"
   sudo stat -c '%a %U %i %Y' "$home/agent-home/.env"
 }
