@@ -228,7 +228,7 @@ chmod +x "$sandbox/goat-bin/"*
 run_goat() {
   HOME="$goat_home" XDG_CONFIG_HOME="$goat_home/.config" XDG_DATA_HOME="$goat_home/.local/share" \
     AH_BIN_DIR="$goat_home/.local/bin" PATH="$sandbox/goat-bin:/usr/bin:/bin" \
-    GOAT_JOIN_CODE=fixture-join-value "$repo/setup.sh" --only goat
+    GOAT_JOIN_CODE=fixture-join-value "$repo/setup.sh" --only goat "$@"
 }
 run_goat >"$sandbox/goat-valid.log" 2>&1
 test -f "$goat_home/installed"
@@ -250,4 +250,10 @@ chmod +x "$sandbox/goat-bin/goat2-host"
 run_goat >"$sandbox/goat-existing.log" 2>&1
 grep -Fq 'GOAT 2 host already installed' "$sandbox/goat-existing.log"
 test ! -e "$goat_home/unexpected-service-action"
+mkdir -p "$goat_home/.local/opt/GOAT-2-stable-fixture"
+printf '#!/bin/sh\n' >"$goat_home/.local/opt/GOAT-2-stable-fixture/goat2-desktop"
+chmod +x "$goat_home/.local/opt/GOAT-2-stable-fixture/goat2-desktop"
+run_goat --profile laptop >"$sandbox/goat-desktop.log" 2>&1
+grep -Fq 'GOAT 2 desktop already installed at' "$sandbox/goat-desktop.log"
+test ! -e "$goat_home/.local/opt/goat2"
 echo 'PASS: GOAT checksums, redacted pairing, and existing service preservation'

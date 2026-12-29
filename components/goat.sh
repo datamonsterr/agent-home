@@ -37,6 +37,11 @@ main() (
     [[ "$cli" == */resources/bin/goat2 ]] && [ -x "${cli%/resources/bin/goat2}/goat2-desktop" ]; then
     ok "GOAT 2 desktop already installed"
     return 0
+  else
+    # A desktop archive unpacked by hand keeps its versioned folder name.
+    for cli in "${desktop%/*}"/GOAT-2-*/goat2-desktop; do
+      if [ -x "$cli" ]; then ok "GOAT 2 desktop already installed at ${cli%/*}"; return 0; fi
+    done
   fi
 
   tmp=$(mktemp -d)
