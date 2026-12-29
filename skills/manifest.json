@@ -15,6 +15,7 @@
   },
   "core": [
     "skill-library",
+    "agent-config",
     "diagnosing-bugs",
     "verify-and-stop",
     "code-review",
@@ -49,6 +50,15 @@
       "subpath": "skills/accessibility",
       "ref": "1ac9ecb1785281ed310d049b8561e09f8df6888e",
       "license": "See LICENSE"
+    },
+    {
+      "name": "agent-config",
+      "sets": [
+        "process",
+        "skill-authoring"
+      ],
+      "path": "skills/core/agent-config",
+      "license": "owner-authored"
     },
     {
       "name": "agent-eval",
