@@ -179,7 +179,7 @@ if [ "${1:-}" = "clone" ]; then
   printf 'git %s\n' "$*" >>"$TEST_LOG"
   # Last argument is destination directory
   dest=${*: -1}
-  if [[ "$dest" == */dotfiles ]] && [ -f "$TEST_STATE/no_dotfiles" ]; then
+  if [[ "$dest" == */dotfiles || "$dest" == */dotfiles-debian ]] && [ -f "$TEST_STATE/no_dotfiles" ]; then
     exit 1
   fi
   mkdir -p "$dest/.git"
@@ -196,12 +196,12 @@ if [ -f "$TEST_STATE/fail_setup" ]; then
 fi
 SETUP
     chmod +x "$dest/setup.sh"
-  elif [[ "$dest" == */dotfiles ]]; then
+  elif [[ "$dest" == */dotfiles || "$dest" == */dotfiles-debian ]]; then
     cat >"$dest/install.sh" <<'DFINSTALL'
 #!/usr/bin/env bash
 set -eu
 test "$#" -eq 0
-test "$PWD" = "$TEST_USER_HOME/dotfiles"
+[[ "$PWD" == "$TEST_USER_HOME/dotfiles" || "$PWD" == "$TEST_USER_HOME/dotfiles-debian" ]]
 printf 'dotfiles/install.sh\n' >>"$TEST_LOG"
 printf '%s\n' "${TEST_SUDO_USER:-root}" >"$TEST_STATE/dotfiles_user"
 if [ -n "${TEST_SUDO_USER:-}" ]; then
@@ -411,9 +411,12 @@ test_laptop() {
   printf 'ID=debian\nVERSION_ID="13"\n' >"$WORK/os-release"
   printf 'fixture-terminal-input\n' >"$WORK/tty"
   local out
+  # A headless checkout next to the laptop one must be left alone.
+  mkdir -p "$USER_HOME/dotfiles/.git"
+  printf 'headless\n' >"$USER_HOME/dotfiles/.git/fixture-branch"
   out=$(run_bootstrap PROFILE=laptop BOOTSTRAP_TTY="$WORK/tty" SUDO_USER=agent 2>&1) \
     || { printf '%s\n' "$out" >&2; fail "laptop bootstrap fixture failed"; }
-  grep -Fq "git clone --no-local --branch main -- https://github.com/example-user/dotfiles.git" "$LOG" || { cat "$LOG" >&2; fail "laptop dotfiles must use main"; }
+  grep -Fq "git clone --no-local --branch main -- https://github.com/example-user/dotfiles.git $USER_HOME/dotfiles-debian" "$LOG" || { cat "$LOG" >&2; fail "laptop dotfiles must use main"; }
   grep -Fxq agent "$STATE/dotfiles_user" || fail "laptop dotfiles installer must run as the user"
   grep -Fxq fixture-terminal-input "$STATE/dotfiles_stdin" || fail "laptop dotfiles installer did not receive terminal input"
   grep -Fxq 'setup.sh --profile laptop' "$LOG" || fail "laptop agent setup did not receive its profile"

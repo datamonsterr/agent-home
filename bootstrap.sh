@@ -238,11 +238,11 @@ sync_dotfiles() {
     */*) repo="https://github.com/$repo.git" ;;
     *) warn "DOTFILES_REPO must be a Git URL, absolute path, or owner/repo"; return 1 ;;
   esac
-  sync_repo dotfiles "$DOTFILES_BRANCH" "$repo"
+  sync_repo "$DOTFILES_NAME" "$DOTFILES_BRANCH" "$repo"
 }
 
 run_dotfiles_install() (
-  local dir="$AGENT_HOME/dotfiles"
+  local dir="$AGENT_HOME/$DOTFILES_NAME"
   unset GH_TOKEN TAILSCALE_AUTHKEY GOAT_JOIN_CODE
   if [ "$PROFILE" = laptop ]; then
     log "Running dotfiles install as $AGENT_USER"
@@ -323,8 +323,9 @@ main() {
     shift
   done
   case "$PROFILE" in
-    headless) DOTFILES_BRANCH=headless ;;
-    laptop) DOTFILES_BRANCH=main ;;
+    headless) DOTFILES_BRANCH=headless DOTFILES_NAME=dotfiles ;;
+    # The laptop README and its live config links use this folder.
+    laptop) DOTFILES_BRANCH=main DOTFILES_NAME=dotfiles-debian ;;
     *) die "profile must be headless or laptop" ;;
   esac
   case "$ENABLE_WARP_PROXY" in 0|1) ;; *) die "ENABLE_WARP_PROXY must be 0 or 1" ;; esac
@@ -343,9 +344,9 @@ main() {
     if [ "$PROFILE" = headless ]; then
       # shellcheck disable=SC2016
       printf -v dotfiles_retry 'sudo env AGENT_USER=%q DOTFILES_DIR=%q DOTFILES_BRANCH=headless NON_INTERACTIVE=1 ENABLE_WARP_PROXY=%q bash -c %q' \
-        "$AGENT_USER" "$AGENT_HOME/dotfiles" "$ENABLE_WARP_PROXY" 'cd -- "$DOTFILES_DIR" && exec bash ./install.sh'
+        "$AGENT_USER" "$AGENT_HOME/$DOTFILES_NAME" "$ENABLE_WARP_PROXY" 'cd -- "$DOTFILES_DIR" && exec bash ./install.sh'
     else
-      printf -v dotfiles_retry 'sudo -Hu %q env -C %q bash ./install.sh </dev/tty' "$AGENT_USER" "$AGENT_HOME/dotfiles"
+      printf -v dotfiles_retry 'sudo -Hu %q env -C %q bash ./install.sh </dev/tty' "$AGENT_USER" "$AGENT_HOME/$DOTFILES_NAME"
     fi
     printf -v setup_retry 'sudo --preserve-env=GOAT_JOIN_CODE -Hu %q env XDG_RUNTIME_DIR=%q DBUS_SESSION_BUS_ADDRESS=%q %q --profile %q' \
       "$AGENT_USER" "$AGENT_RUNTIME_DIR" "unix:path=$AGENT_RUNTIME_DIR/bus" "$AGENT_HOME/agent-home/setup.sh" "$PROFILE"
