@@ -20,7 +20,10 @@ exec -c "$BASH" --noprofile --norc -euo pipefail -c '
     case " ${AH_RUNTIME_VARS[*]} " in *" $name "*) export "$name" ;; esac
   done
   exec 3<&-
-  . "$@"
+  # Without arguments, "." keeps the caller arguments, so drop the path first.
+  main=$1
+  shift
+  . "$main" "$@"
 ' "$entry" "$lib/setup-env.sh" "$lib/setup-main.sh" "$@" 3< <(
   for name in "${AH_RUNTIME_VARS[@]}" $AH_SECRET_VARS $AH_SETUP_OPTIONS AH_STAMP; do
     if [[ -v $name ]]; then printf '%s\0%s\0' "$name" "${!name}"; fi
