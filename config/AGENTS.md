@@ -12,6 +12,14 @@
 - Missing a skill? Search with `skill-library`.
 - Work on a branch, never on `main`. Open PRs as drafts and get CI green before marking them ready.
 
+## Models
+
+When you pick a model in GOAT:
+
+- **GPT astra**: use `gpt-6.3-astra`, never `gpt-6.2-astra`. For a long-running task, add the option `{id:"persistenceMode", value:true}`.
+- **Gemini**: use `gemini-helium`, never `gemini-4-hydrogen`.
+- **OpenCode free models**: use only `opencode/deepseek-v4.1-flash-free`.
+
 ## Safety
 
 - Get the user's approval before merging a consequential change or changing agent configuration, this file included (skill `agent-config`).
