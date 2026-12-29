@@ -42,6 +42,15 @@ setup() {
     "$fixture/src/setup.sh" "$@"
 }
 
+# Use a stub entry point: a real run without options would install everything.
+mkdir -p "$fixture/args/lib"
+cp "$root/setup.sh" "$fixture/args/"
+cp "$root/lib/setup-env.sh" "$fixture/args/lib/"
+printf '%s\n' 'printf "<%s>" "$#" "$@"' >"$fixture/args/lib/setup-main.sh"
+test "$("$fixture/args/setup.sh")" = '<0>' || { printf 'FAIL: setup without options received arguments\n' >&2; exit 1; }
+test "$("$fixture/args/setup.sh" --only 'a b')" = '<2><--only><a b>' || { printf 'FAIL: setup changed its arguments\n' >&2; exit 1; }
+printf 'PASS: setup arguments\n'
+
 failures=0
 if [ "$#" -eq 0 ]; then set -- list verify preview; fi
 for name in "$@"; do
