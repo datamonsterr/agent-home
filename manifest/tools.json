@@ -8,8 +8,8 @@
     { "name": "node",       "component": "prereqs", "version": "", "check": "node --version && npm --version", "arch": "sudo pacman -S --needed --noconfirm nodejs npm", "install": "builtin", "repo": "https://nodejs.org", "env": [] },
     { "name": "pnpm",       "component": "prereqs", "version": "", "check": "pnpm --version", "arch": "sudo pacman -S --needed --noconfirm pnpm", "install": "npm install -g --prefix \"$HOME/.local\" pnpm", "repo": "https://pnpm.io", "env": [] },
     { "name": "bun",        "component": "prereqs", "version": "", "check": "bun --version", "install": "npm install -g --prefix \"$HOME/.local\" bun", "repo": "https://bun.sh", "env": [] },
-    { "name": "cargo",      "component": "prereqs", "version": "", "check": "cargo --version", "arch": "sudo pacman -S --needed --noconfirm rustup && rustup default stable", "install": "builtin", "repo": "https://rustup.rs", "env": [] },
     { "name": "gh",         "component": "prereqs", "version": "", "check": "gh --version", "arch": "sudo pacman -S --needed --noconfirm github-cli", "install": "sudo apt-get install -y gh", "repo": "https://cli.github.com", "env": ["GH_TOKEN"] },
+    { "name": "cargo",      "component": "rust", "version": "", "check": "test -x \"${CARGO_HOME:-$HOME/.cargo}/bin/rustup\" && \"${CARGO_HOME:-$HOME/.cargo}/bin/rustup\" run stable cargo --version", "install": "builtin", "repo": "https://rustup.rs", "env": [] },
 
     { "name": "claude",     "component": "agents", "version": "latest", "check": "claude --version", "install": "npm install -g --prefix \"$HOME/.local\" @anthropic-ai/claude-code", "repo": "https://docs.claude.com/en/docs/claude-code", "env": [] },
     { "name": "codex",      "component": "agents", "version": "latest", "check": "codex --version", "install": "npm install -g --prefix \"$HOME/.local\" @openai/codex", "repo": "https://github.com/openai/codex", "env": [] },

@@ -12,8 +12,7 @@
 : "${XDG_CONFIG_HOME:=$HOME/.config}"
 : "${XDG_DATA_HOME:=$HOME/.local/share}"
 : "${AH_BIN_DIR:=$HOME/.local/bin}"
-: "${AH_SRC_DIR:=$HOME/dev}"
-export XDG_CONFIG_HOME XDG_DATA_HOME AH_BIN_DIR AH_SRC_DIR
+export XDG_CONFIG_HOME XDG_DATA_HOME AH_BIN_DIR
 
 # Ensure tools installed by earlier components are immediately discoverable.
 for _p in "$HOME/.local/bin" "$AH_BIN_DIR" "$HOME/.cargo/bin" "$HOME/.bun/bin" "$HOME/.local/share/mise/shims"; do
@@ -74,6 +73,21 @@ download_verified() {
     run_install bash -o pipefail -c 'printf "%s  %s\n" "$1" "$2" | "$3" --check --status' _ "$digest" "$dest" "$checksum"
 }
 
+install_mise() (
+  if have mise; then return 0; fi
+  local platform digest tmp=/tmp/agent-home-mise-dryrun
+  case "$(uname -m):$(linux_libc)" in
+    x86_64:gnu) platform=linux-x64; digest=afd33f0ecd6682a1760541af388d3b3edb005b7b225193af87221cba0bc45128 ;;
+    aarch64:gnu) platform=linux-arm64; digest=ddf0f92897d024ee839a6c06358df6a7a2563cf04f33f7fd4d27618dfa525a46 ;;
+    x86_64:musl) platform=linux-x64-musl; digest=52016c621e637018a57a2c04c8a750f889710fee81071f8ba196c2923bd5dad3 ;;
+    aarch64:musl) platform=linux-arm64-musl; digest=e68f4fab0148fc8b9ac8dd8be91bd1a448b09baf8ce18b26817cd6d317376e4e ;;
+    *) die "no verified mise download for this platform" ;;
+  esac
+  if [ "$DRY_RUN" != 1 ]; then tmp=$(mktemp -d) || return; trap 'rm -rf -- "$tmp"' EXIT; fi
+  download_verified "https://github.com/jdx/mise/releases/download/v2026.12.4/mise-v2026.12.4-$platform" "$tmp/mise" "$digest" || { warn 'cannot download or verify mise'; return 1; }
+  run_install install -Dm755 "$tmp/mise" "$AH_BIN_DIR/mise"
+)
+
 # backup PATH: move an existing file/link aside with a timestamped suffix.
 backup() {
   local p=$1
@@ -86,7 +100,7 @@ backup() {
 # Variables allowed in templates. Only these are substituted; any other `$`
 # text (shell snippets inside JSON, etc.) is left untouched.
 # shellcheck disable=SC2016
-AH_TEMPLATE_VARS='${HOME} ${AH_BIN_DIR} ${AH_SRC_DIR} ${XDG_CONFIG_HOME} ${XDG_DATA_HOME} ${OPENROUTER_API_KEY} ${CONTEXT7_API_KEY} ${ZAI_API_KEY} ${HF_TOKEN} ${RESTIC_PASSWORD_FILE} ${RESTIC_LOCAL_REPO} ${RESTIC_OFFSITE_REPO}'
+AH_TEMPLATE_VARS='${HOME} ${AH_BIN_DIR} ${XDG_CONFIG_HOME} ${XDG_DATA_HOME} ${OPENROUTER_API_KEY} ${CONTEXT7_API_KEY} ${HF_TOKEN} ${RESTIC_PASSWORD_FILE} ${RESTIC_LOCAL_REPO} ${RESTIC_OFFSITE_REPO}'
 
 # render TEMPLATE: print the template with allowed ${VARS} substituted.
 render() {
@@ -212,42 +226,12 @@ merge_json() {
   ok "merged $dest"
 }
 
-# git_checkout URL DIR REF: detached checkout; refuses a dirty or unrelated directory.
-git_checkout() {
-  local url=$1 dir=$2 ref=$3
-  if [ -e "$dir/.git" ]; then
-    if [ "$DRY_RUN" = 1 ]; then
-      if [[ "$ref" =~ ^[[:xdigit:]]{40}$ ]] &&
-        [ "$(install_env git --no-optional-locks -C "$dir" config --local --get-all remote.origin.url 2>/dev/null)" = "$url" ] &&
-        [ "$(install_env git --no-optional-locks -C "$dir" rev-parse HEAD 2>/dev/null)" = "${ref,,}" ]; then return 0; fi
-    else
-      local origin status
-      origin=$(install_env git -C "$dir" config --local --get-all remote.origin.url) || die "$dir has no configured origin"
-      [ "$origin" = "$url" ] || die "$dir has a different origin; choose a clean source directory"
-      status=$(install_env git -C "$dir" status --porcelain) || die "cannot inspect $dir"
-      [ -z "$status" ] || die "$dir has local changes; use a clean source checkout"
-      if [[ "$ref" =~ ^[[:xdigit:]]{40}$ ]] &&
-        [ "$(install_env git -C "$dir" rev-parse HEAD 2>/dev/null)" = "${ref,,}" ]; then return 0; fi
-    fi
-  else
-    if [ -d "$dir" ] && [ "$DRY_RUN" != 1 ]; then
-      local children
-      children=$(find "$dir" -mindepth 1 -maxdepth 1 -print -quit) || die "cannot inspect $dir"
-      [ -z "$children" ] || die "$dir is not an empty source directory"
-    fi
-    run_install git init --quiet -- "$dir" || return
-    run_install git -C "$dir" remote add -- origin "$url" || return
-  fi
-  run_install git -C "$dir" fetch --quiet --no-tags -- origin "$ref" || return
-  run_install git -C "$dir" checkout --quiet --detach FETCH_HEAD
-}
-
 # tool_field NAME FIELD: read a field of manifest/tools.json.
 tool_field() { jq -r --arg n "$1" --arg f "$2" '.tools[] | select(.name==$n) | .[$f] // empty' "$AH_ROOT/manifest/tools.json"; }
 
 # Emit the concrete version, followed by release metadata for verified downloads.
 resolve_version() {
-  local name=$1 pin version repo tag=v release='' arch url cmd
+  local name=$1 pin version repo tag=v release='' arch url cmd token
   pin=$(tool_field "$name" version) || return
   if [ "$DRY_RUN" = 1 ]; then printf '%s\n' "$pin"; return; fi
   case "$name" in
@@ -268,8 +252,11 @@ resolve_version() {
       esac
       url="https://api.github.com/repos/$repo/releases"
       if [ "$pin" = latest ]; then url+=/latest; else url+="/tags/$tag$pin"; fi
-      if [ -n "${GH_TOKEN:-}" ]; then
-        release=$(install_env curl -fsS -H @- "$url" <<<"Authorization: Bearer $GH_TOKEN") || return
+      # Anonymous requests share a low rate limit per IP, so use the GitHub CLI login if there is one.
+      token=${GH_TOKEN:-}
+      if [ -z "$token" ] && have gh; then token=$(install_env gh auth token -h github.com 2>/dev/null || :); fi
+      if [ -n "$token" ]; then
+        release=$(install_env curl -fsS -H @- "$url" <<<"Authorization: Bearer $token") || return
       else
         release=$(install_env curl -fsS "$url") || return
       fi
@@ -404,6 +391,9 @@ load_env() {
     [[ "$line" =~ ^[[:space:]]*(#.*)?$ ]] && continue
     [[ "$line" == *=* ]] || die 'expected KEY=VALUE in .env'
     k=${line%%=*}
+    case "$k" in
+      TTS_SERVER_REPO|TTS_SERVER_REF|ZAI_API_KEY) warn "ignoring retired variable $k in .env"; continue ;;
+    esac
     case " $AH_SECRET_VARS $AH_SETUP_OPTIONS " in
       *" $k "*) ;;
       *) die 'unsupported variable in .env (see .env.example)' ;;
@@ -422,8 +412,9 @@ component_tools() { jq -r --arg c "$1" '.tools[] | select(.component==$c) | .nam
 
 # install_component_tools C: install each tool managed by component C.
 install_component_tools() {
-  local t
-  for t in $(component_tools "$1"); do install_tool "$t"; done
+  local t tools
+  tools=$(component_tools "$1")
+  for t in $tools; do install_tool "$t"; done
 }
 
 # write_secret_env FILE VAR...: write VAR=value lines (0600) for vars that are set.

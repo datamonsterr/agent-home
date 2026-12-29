@@ -6,7 +6,7 @@ sandbox=$(mktemp -d)
 trap 'rm -rf "$sandbox"' EXIT
 export HOME=$sandbox/home
 export XDG_CONFIG_HOME=$HOME/.config XDG_DATA_HOME=$HOME/.local/share
-export AH_SRC_DIR=$HOME/dev AH_BIN_DIR=$HOME/.local/bin
+export AH_BIN_DIR=$HOME/.local/bin
 export MUTATIONS=$sandbox/mutations
 export TMPDIR=$sandbox/tmp
 unset CODEX_HOME CLAUDE_CONFIG_DIR OPENCODE_CONFIG_DIR SKILL_LIBRARY CONTEXT7_API_KEY OPENROUTER_API_KEY
@@ -95,7 +95,7 @@ if grep -Eq 'fixture-(context|router)' "$sandbox/"*.log; then
 fi
 
 # Present-but-old tools whose upgrades fail (npm EEXIST, curl|bash failure) warn
-# and continue; absent tools whose installs fail abort setup.
+# and continue; absent tools whose installs fail are reported after later components.
 up_home=$sandbox/upgrade-home
 up_stubs=$sandbox/upgrade-stubs
 up_sysbin=$sandbox/upgrade-sysbin
@@ -168,17 +168,86 @@ test -f "$up_home/.claude/settings.json"
 
 rm -f "$up_home/.local/bin/codex" "$up_home/.claude/settings.json"
 if run_agents --only agents,configs >"$sandbox/absent-codex.log" 2>&1; then
-  echo 'expected absent codex install failure to abort setup' >&2
+  echo 'expected absent Codex install failure to fail setup' >&2
   exit 1
 fi
 grep -Fq "error: failed to install codex ($codex_pin)" "$sandbox/absent-codex.log"
-test ! -e "$up_home/.claude/settings.json"
+grep -Fxq 'Failed components:' "$sandbox/absent-codex.log"
+grep -Fq -- '--profile headless --only agents' "$sandbox/absent-codex.log"
+test -f "$up_home/.claude/settings.json"
 
 rm -f "$up_stubs/claude"
 if run_agents --only agents >"$sandbox/absent-claude.log" 2>&1; then
-  echo 'expected absent claude curl|bash failure to abort setup' >&2
+  echo 'expected absent Claude install failure to fail setup' >&2
   exit 1
 fi
 grep -Fq "error: failed to install claude ($claude_pin)" "$sandbox/absent-claude.log"
 
 echo 'PASS: keyless install, keys-only rerun, no-op rerun, upgrade-failure fallback and secret-free doctor'
+
+# A downloaded GOAT installer must match its release digest before execution.
+goat_home=$sandbox/goat-home
+mkdir -p "$goat_home" "$sandbox/goat-release" "$sandbox/goat-bin"
+cat >"$sandbox/goat-release/install-goat2-server.sh" <<'SH'
+#!/bin/sh
+set -eu
+[ "$1 $2 $3 $4 $5 $6 $7" = '--channel stable --base-url https://github.com/goat-si/goat2-releases/releases/latest/download --version goat2-v1.2.3 --join' ]
+printf '%s\n' "$8"
+touch "$HOME/installed"
+SH
+(
+  cd "$sandbox/goat-release"
+  sha256sum install-goat2-server.sh >SHA256SUMS
+)
+cat >"$sandbox/goat-bin/curl" <<'SH'
+#!/bin/bash
+set -eu
+url=${!#}
+repo=https://github.com/goat-si/goat2-releases
+if [ "$url" = "$repo/releases/latest" ]; then
+  printf '%s\n' "$repo/releases/tag/goat2-v1.2.3"
+  exit 0
+fi
+case "$url" in
+  "$repo/releases/download/goat2-v1.2.3/"*) ;;
+  *) exit 2 ;;
+esac
+while [ "$1" != -o ]; do shift; done
+cp "${HOME%/*}/goat-release/${url##*/}" "$2"
+SH
+cat >"$sandbox/goat-bin/systemctl" <<'SH'
+#!/bin/bash
+set -eu
+case "$*" in
+  '--user show-environment') ;;
+  '--user is-active --quiet goat2-host.service') test -f "$HOME/installed" ;;
+  *) touch "$HOME/unexpected-service-action"; exit 2 ;;
+esac
+SH
+chmod +x "$sandbox/goat-bin/"*
+run_goat() {
+  HOME="$goat_home" XDG_CONFIG_HOME="$goat_home/.config" XDG_DATA_HOME="$goat_home/.local/share" \
+    AH_BIN_DIR="$goat_home/.local/bin" PATH="$sandbox/goat-bin:/usr/bin:/bin" \
+    GOAT_JOIN_CODE=fixture-join-value "$repo/setup.sh" --only goat
+}
+run_goat >"$sandbox/goat-valid.log" 2>&1
+test -f "$goat_home/installed"
+if grep -Fq fixture-join-value "$sandbox/goat-valid.log"; then
+  echo 'GOAT setup printed the pairing code' >&2
+  exit 1
+fi
+rm "$goat_home/installed"
+printf '\n# Changed after checksumming\n' >>"$sandbox/goat-release/install-goat2-server.sh"
+if run_goat >"$sandbox/goat-corrupt.log" 2>&1; then
+  echo 'GOAT setup accepted a corrupt server installer' >&2
+  exit 1
+fi
+grep -Fq 'cannot download or verify install-goat2-server.sh' "$sandbox/goat-corrupt.log"
+test ! -e "$goat_home/installed"
+touch "$goat_home/installed"
+printf '#!/bin/sh\nexit 0\n' >"$sandbox/goat-bin/goat2-host"
+chmod +x "$sandbox/goat-bin/goat2-host"
+run_goat >"$sandbox/goat-existing.log" 2>&1
+grep -Fq 'GOAT 2 host already installed' "$sandbox/goat-existing.log"
+test ! -e "$goat_home/unexpected-service-action"
+echo 'PASS: GOAT checksums, redacted pairing, and existing service preservation'

@@ -128,8 +128,10 @@ EOF
 #!/bin/bash
 case "${!#}" in
   https://api.github.com/repos/gitleaks/gitleaks/releases/latest)
-    read -r header
-    [ "$header" = 'Authorization: Bearer fixture' ] || exit 1
+    printf '%s\n' "$*" >>"$HOME/curl-argv"
+    header=''
+    if [[ " $* " == *' -H @- '* ]]; then read -r header; fi
+    [ "$header" = "$(cat "$HOME/expected-header")" ] || exit 1
     cat "$HOME/release" ;;
   */manifests/linux_amd64.json|*/manifests/linux_arm64.json) cat "$HOME/release" ;;
   https://example.invalid/asset)
@@ -161,6 +163,7 @@ EOF
   [ "$(tail -1 "$HOME/installed")" = '@anthropic-ai/claude-code@2.1.1' ]
 
   export GH_TOKEN=fixture
+  echo 'Authorization: Bearer fixture' >"$HOME/expected-header"
   local arch=x64 digest value
   if [ "$(uname -m)" = aarch64 ]; then arch=arm64; fi
   echo fixture >"$HOME/gitleaks"
@@ -178,6 +181,22 @@ EOF
       [ ! -e "$AH_BIN_DIR/gitleaks" ]
     fi
   done
+  # Without GH_TOKEN, use the GitHub CLI login. Without a login, ask anonymously.
+  unset GH_TOKEN
+  cat >"$fixture/bin/gh" <<'EOF'
+#!/bin/bash
+[ "$*" = 'auth token -h github.com' ] && [ -e "$HOME/gh-token" ] && cat "$HOME/gh-token"
+EOF
+  chmod +x "$fixture/bin/gh"
+  echo cli-secret >"$HOME/gh-token"
+  echo 'Authorization: Bearer cli-secret' >"$HOME/expected-header"
+  value=$(resolve_version gitleaks 2>&1) || fail 'did not use the GitHub CLI login'
+  [[ "$value" == 1.2.3$'\n'* && "$value" != *cli-secret* ]] || fail 'GitHub CLI token leaked into output'
+  if grep -Fq cli-secret "$HOME/curl-argv"; then fail 'GitHub CLI token leaked into argv'; fi
+  rm "$HOME/gh-token"
+  : >"$HOME/expected-header"
+  value=$(resolve_version gitleaks 2>&1) || fail 'lookup without a GitHub login failed'
+
   echo fixture >"$HOME/antigravity"
   tar -czf "$HOME/archive" -C "$HOME" antigravity
   digest=$(sha512sum <"$HOME/archive")
@@ -363,17 +382,6 @@ mcp_destinations() {
   mcp_setup fixture-provider-key || fail 'MCP setup rejected an existing OAuth entry'
   cmp -s "$oc" "$oc.before" || fail 'official URL did not preserve existing OAuth policy'
 
-  # Legacy schema migration must keep a custom destination and existing auth.
-  printf '%s\n' '{"mcp":{"context7":{"type":"remote","url":"https://example.invalid/legacy","enabled":false,"headers":{"Authorization":"user-defined"}}}}' >"$oc"
-  mcp_setup fixture-provider-key || fail 'legacy MCP migration failed'
-  jq -e '.mcp.servers.context7 | .url == "https://example.invalid/legacy" and .disabled and .headers == {Authorization:"user-defined"}' "$oc" >/dev/null \
-    || fail 'legacy migration changed custom destination or auth'
-
-  printf '%s\n' '{"mcp":{"context7":{"type":"remote","url":"https://example.invalid/legacy","headers":{"Authorization":"legacy-auth"}},"servers":{"context7":{"type":"remote","url":"https://example.invalid/current","oauth":true}}}}' >"$oc"
-  mcp_setup fixture-provider-key || fail 'overlapping OpenCode MCP migration failed'
-  jq -e '.mcp.servers.context7 == {type:"remote",url:"https://example.invalid/current",oauth:true}' "$oc" >/dev/null \
-    || fail 'legacy migration mixed auth between distinct OpenCode endpoints'
-
   printf '%s\n' 'mcp_servers."context7" = { url = "https://example.invalid/codex", http_headers = { Authorization = "user-auth" } }' >"$codex"
   cp "$codex" "$codex.before"
   mcp_setup fixture-provider-key || fail 'MCP setup failed on a quoted Codex declaration'
@@ -478,9 +486,9 @@ active_claude_config() {
 active_opencode_config() {
   local active="$fixture/home/.config/opencode/opencode.json"
   mkdir -p "$(dirname "$active")"
-  printf '{"model":"fixture/user-model","agents":{"explorer":{"model":"fixture/agent-model"}},"mcp":{"context7":{"type":"remote","enabled":false}}}\n' >"$active"
+  printf '{"model":"fixture/user-model","agents":{"explorer":{"model":"fixture/agent-model"}},"mcp":{"servers":{"context7":{"type":"remote","disabled":true}}}}\n' >"$active"
   setup --only configs,mcp || fail 'active OpenCode config fixture failed to run'
-  jq -e '.model == "fixture/user-model" and .agents.explorer.model == "fixture/agent-model" and .mcp.servers.context7.disabled == true and (.mcp | has("context7") | not)' "$active" >/dev/null \
+  jq -e '.model == "fixture/user-model" and .agents.explorer.model == "fixture/agent-model" and .mcp.servers.context7.disabled == true' "$active" >/dev/null \
     || fail 'default setup changed the active OpenCode model or user MCP value'
   jq -e '.agents.explorer.description != null and .permissions[0].effect == "ask"' "$active" >/dev/null \
     || fail 'default setup omitted missing nested OpenCode defaults'
@@ -504,13 +512,8 @@ nested_config_root() {
   [ "$(cat "$target/sentinel")" = keep ] || fail 'setup changed the linked target'
 }
 
-subprocess_environment() {
-  local component tool
-  case "$test_case" in
-    checkout_environment) component=tts; tool=git ;;
-    systemd_environment) component=services; tool=systemctl ;;
-  esac
-  mkdir -p "$fixture/home/dev/tts-server/.git" "$fixture/runtime"
+systemd_environment() {
+  mkdir -p "$fixture/runtime"
   cat >"$fixture/bin/process-fixture" <<'EOF'
 #!/bin/bash
 set -eu
@@ -524,27 +527,16 @@ for key in AWS_SECRET_ACCESS_KEY NPM_TOKEN ARBITRARY_MARKER_SECRET; do
 done
 if [[ -v GH_TOKEN ]]; then printf '%s\n' "$name" >>"$HOME/github-scope.log"; fi
 EOF
-  cat >"$fixture/bin/git" <<'EOF'
-#!/bin/bash
-set -eu
-process-fixture "git-$3"
-case "$3" in
-  config) printf '%s\n' 'https://example.com/tts-server.git' ;;
-  status|fetch|checkout) ;;
-  *) exit 1 ;;
-esac
-EOF
   printf '#!/bin/bash\nprocess-fixture systemctl\n' >"$fixture/bin/systemctl"
-  printf '#!/bin/bash\nprocess-fixture uv\n' >"$fixture/bin/uv"
   chmod +x "$fixture/bin/"*
 
   env -i HOME="$fixture/home" TMPDIR="$fixture/tmp" PATH="$fixture/bin:/usr/bin:/bin" \
     XDG_RUNTIME_DIR="$fixture/runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$fixture/runtime/bus" \
     AWS_SECRET_ACCESS_KEY=fixture-ambient-value NPM_TOKEN=fixture-ambient-value \
     ARBITRARY_MARKER_SECRET=fixture-ambient-value GH_TOKEN=fixture-token-input \
-    TTS_SERVER_REPO=https://example.com/tts-server.git "$ROOT/setup.sh" --only "$component" >"$fixture/setup.log" 2>&1 \
+    "$ROOT/setup.sh" --only services >"$fixture/setup.log" 2>&1 \
     || fail 'the subprocess fixture failed to complete'
-  grep -Eq "^$tool(-.*)?$" "$fixture/home/processes.log" || fail "setup did not execute $tool"
+  grep -Fxq systemctl "$fixture/home/processes.log" || fail 'setup did not execute systemctl'
   [ ! -e "$fixture/home/ambient.log" ] || fail 'a subprocess inherited unrelated variables'
   [ ! -e "$fixture/home/github-scope.log" ] || fail 'an unrelated subprocess received the GitHub token'
   if grep -Eq 'fixture-ambient-value|fixture-token-input' "$fixture/setup.log"; then fail 'setup logged a fixture secret'; fi
@@ -658,7 +650,7 @@ component_lists() {
 if [ "$#" -eq 0 ]; then
   set -- heavy_gate_hooks skip symlink dry_run_probes tool_versions installer_environment \
     config_directory_links config_root_aliases backup_preview backup_preview_no_envsubst only_csv skip_csv \
-    claude_instructions active_opencode_config nested_config_root checkout_environment systemd_environment \
+    claude_instructions active_opencode_config nested_config_root systemd_environment \
     claude_mcp_environment claude_admission mcp_destinations template_render_environment
 fi
 for test_case in "$@"; do
@@ -668,7 +660,7 @@ for test_case in "$@"; do
     config_directory_links|config_root_aliases|active_opencode_config|nested_config_root) "$test_case" ;;
     claude_mcp_environment|claude_admission|mcp_destinations|template_render_environment) "$test_case" ;;
     claude_instructions) active_claude_config ;;
-    checkout_environment|systemd_environment) subprocess_environment ;;
+    systemd_environment) systemd_environment ;;
     backup_preview|backup_preview_no_envsubst) backup_preview ;;
     only_csv|skip_csv) component_lists ;;
     *) fail "unknown fixture: $test_case" ;;

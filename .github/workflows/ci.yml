@@ -19,13 +19,13 @@ jobs:
       - name: Run shellcheck
         run: |
           shellcheck -x \
-            setup.sh \
+            bootstrap.sh setup.sh \
             lib/*.sh \
             components/*.sh \
-            bin/agent-backup \
+            bin/agent-backup bin/cargo-heavy \
             bin/mem-guard \
             config/claude/hooks/*.sh \
-            tests/*.sh \
+            tests/*.sh tests/e2e/*.sh \
             skills/bank/agent-mistake-ladder/scripts/promote.sh \
             skills/bank/mvp-techstack/templates/commitlint.sh \
             skills/bank/no-slop/scripts/inventory-docs.sh \
@@ -40,6 +40,10 @@ jobs:
           persist-credentials: false
       - name: Run consistency tests
         run: bash tests/test_consistency.sh
+      - name: Test bootstrap
+        run: bash tests/test_bootstrap.sh
+      - name: Test heavy job controls
+        run: bash tests/test_heavy.sh
       - name: Test keyless install and keyed reruns
         run: bash tests/test_setup_rerun.sh
       - name: Test skill install and search
@@ -72,8 +76,21 @@ jobs:
           HOME="$TMP_HOME" XDG_CONFIG_HOME="$TMP_HOME/.config" XDG_DATA_HOME="$TMP_HOME/.local/share" \
             ./setup.sh --dry-run
           HOME="$TMP_HOME" XDG_CONFIG_HOME="$TMP_HOME/.config" XDG_DATA_HOME="$TMP_HOME/.local/share" \
-            ./setup.sh --only backup,tts --dry-run
+            ./setup.sh --profile laptop --only backup,rust --dry-run
           test -z "$(ls -A "$TMP_HOME")"
+
+  bootstrap-e2e:
+    name: Bootstrap end to end
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install and rerun on the hosted VM
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tests/e2e/run.sh
 
   gitleaks:
     name: Secret Scan (gitleaks)

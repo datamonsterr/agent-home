@@ -4,13 +4,15 @@ AH_ROOT=$(cd "$(dirname -- "$0")" && pwd)
 export AH_ROOT
 
 # Order matters: later components use tools installed by earlier ones.
-DEFAULT_COMPONENTS=(prereqs agents configs skills mcp services extras)
-OPTIONAL_COMPONENTS=(backup tts)
+DEFAULT_COMPONENTS=(prereqs agents configs goat skills mcp services extras)
+OPTIONAL_COMPONENTS=(rust backup)
+PROFILE=headless
 
 usage() {
   cat <<EOF
 Usage: ./setup.sh [options]
 
+  --profile NAME    Select headless (default) or laptop.
   --dry-run         Preview setup actions without applying them.
   --verify          Inspect the installation without applying setup.
   --only a,b        Run only these components (may include optional ones).
@@ -22,7 +24,7 @@ Usage: ./setup.sh [options]
   -h, --help        This help.
 
 Default components: ${DEFAULT_COMPONENTS[*]}
-Optional (only via --only): ${OPTIONAL_COMPONENTS[*]}
+Laptop also runs rust. Optional components: ${OPTIONAL_COMPONENTS[*]}
 
 Secrets are read from ./.env (see .env.example) or the environment.
 Managed config files may be merged, backed up, or written to a .agent-home sidecar.
@@ -45,6 +47,8 @@ validate_components() {
 DRY_RUN=0 FORCE=0 VERIFY=0 ALLOW_SYSTEM_PACKAGES=0 ONLY='' SKIP=''
 while [ $# -gt 0 ]; do
   case "$1" in
+    --profile) PROFILE=${2:?--profile needs headless or laptop}; shift ;;
+    --profile=*) PROFILE=${1#*=} ;;
     --dry-run) DRY_RUN=1 ;;
     --verify) VERIFY=1 ;;
     --force) FORCE=1 ;;
@@ -59,11 +63,12 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+case "$PROFILE" in headless|laptop) ;; *) printf 'error: profile must be headless or laptop\n' >&2; exit 2 ;; esac
 export DRY_RUN FORCE ALLOW_SYSTEM_PACKAGES
 
 # shellcheck source=lib/common.sh
 . "$AH_ROOT/lib/common.sh"
-load_env
+load_env "$AH_ROOT/.env"
 if [ "$VERIFY" = 1 ]; then
   if [ "$DRY_RUN" = 1 ]; then log 'would inspect the installation'; exit 0; fi
   # shellcheck source=lib/verify.sh
@@ -82,14 +87,29 @@ if [ -n "$ONLY" ]; then
   done
 else
   selected=("${DEFAULT_COMPONENTS[@]}")
+  if [ "$PROFILE" = laptop ]; then selected+=(rust); fi
 fi
 
 [ "$DRY_RUN" = 1 ] && log 'dry run: previewing setup actions'
+failed=()
 for c in "${selected[@]}"; do
   in_list "$c" "$SKIP" && { log "skip $c"; continue; }
   log "component: $c"
-  # Each component runs in a subshell so its functions and variables stay local.
+  started=$SECONDS
+  # A conditional around the subshell would disable errexit inside the component.
+  set +e
   # shellcheck disable=SC1090
-  ( . "$AH_ROOT/components/$c.sh"; main )
+  ( set -e; . "$AH_ROOT/components/$c.sh"; main )
+  status=$?
+  set -e
+  log "finished component: $c ($((SECONDS - started))s)"
+  if [ "$status" -ne 0 ]; then failed+=("$c"); fi
 done
+if [ "${#failed[@]}" -gt 0 ]; then
+  printf 'Failed components:\n' >&2
+  for c in "${failed[@]}"; do
+    printf '  %s (retry: %q --profile %s --only %s)\n' "$c" "$0" "$PROFILE" "$c" >&2
+  done
+  exit 1
+fi
 log "done"

@@ -99,23 +99,11 @@ main() (
   local opencode=${OPENCODE_CONFIG_DIR:-$XDG_CONFIG_HOME/opencode}
   local config="$opencode/opencode.json"
   if [ "$DRY_RUN" = 1 ]; then
-    log 'would reconcile OpenCode 2 MCP configuration and register configured providers'
+    log 'would register configured MCP providers'
     return 0
   fi
   tmp=$(mktemp)
   trap 'rm -f "$tmp"' EXIT
-  if mcp_config_writable "$config" && [ -f "$config" ] &&
-    install_env jq -es 'length == 1 and (.[0].mcp | type == "object" and
-      ((has("servers") | not) or (.servers | type == "object")) and
-      (to_entries | any(.key != "servers" and (.value | type == "object" and (.type == "local" or .type == "remote")))))' \
-      "$config" >/dev/null 2>&1; then
-    # Move OpenCode 1's flat MCP entries under mcp.servers.
-    install_env jq 'def legacy: .key != "servers" and (.value | type == "object" and (.type == "local" or .type == "remote"));
-      .mcp |= ((with_entries(select(legacy)) |
-      with_entries(.value |= (if has("enabled") then .disabled = (.enabled | not) | del(.enabled) else . end))) as $old |
-      with_entries(select(legacy | not)) | .servers = ($old + (.servers // {})))' "$config" >"$tmp"
-    place_config_file "$tmp" "$config" 0600
-  fi
   if [ -n "${CONTEXT7_API_KEY:-}" ]; then
     if mcp_json_slot_missing "$agy" '["mcpServers","context7"]'; then
       printf '%s' "$CONTEXT7_API_KEY" | install_env jq -Rs --arg url "$url" \

@@ -70,6 +70,16 @@ class Skills(unittest.TestCase):
         self.assertFalse(own.is_symlink())
         self.assertNotIn('remote', self.find('db').stdout)
 
+    def test_rerun_only_replaces_wrong_links(self):
+        self.install()
+        good, wrong = (self.home / '.goat2/skills' / name for name in ('skill-library', 'local'))
+        target, before = os.readlink(wrong), good.lstat()
+        wrong.unlink()
+        wrong.symlink_to(self.home / 'missing')
+        self.assertEqual(self.install().returncode, 0)
+        self.assertEqual((good.lstat().st_ino, good.lstat().st_mtime_ns), (before.st_ino, before.st_mtime_ns))
+        self.assertEqual(os.readlink(wrong), target)
+
     def test_failed_fetch_is_reported(self):
         self.manifest['skills'][2]['ref'] = '0' * 40
         done = self.install()

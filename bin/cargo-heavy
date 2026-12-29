@@ -2,9 +2,9 @@
 # cargo-heavy: `cargo` shim that runs compiling subcommands under `heavy`, so every
 # harness (Claude, Codex, agy, scripts, terminals) shares the machine-wide slots.
 #
-# Installed as ~/.local/bin/cargo and ~/.cargo/bin/cargo (symlinks to this file).
+# Installed as ~/.local/bin/cargo-heavy with ~/.local/bin/cargo pointing to it.
 # The real cargo is the rustup proxy, invoked with argv[0]=cargo.
-# Restore plain rustup: ln -sfn rustup ~/.cargo/bin/cargo && ln -sfn ~/.cargo/bin/cargo ~/.local/bin/cargo
+# Put ~/.local/bin before ~/.cargo/bin on PATH to use it.
 #
 # Passes straight through when:
 #   - already inside heavy (HEAVY_ACTIVE), or CARGO_HEAVY=off
@@ -13,13 +13,15 @@
 # `run` and `xtask` pass through on purpose: they may run for a long time and hold a slot;
 # cargo invocations they start get their own slot through this shim.
 
-REAL=(exec -a cargo "$HOME/.cargo/bin/rustup")
+REAL=(exec -a cargo "${CARGO_HOME:-$HOME/.cargo}/bin/rustup")
 
-# sccache (rustc-wrapper in ~/.cargo/config.toml) in client-side mode: rustc runs in this
+# sccache in client-side mode: rustc runs in this
 # process tree, so heavy's memory cap applies; sccache.service only serves the cache.
 # Incremental (workspace) crates stay uncached; dependencies are shared across worktrees.
 export SCCACHE_CLIENT_SIDE=1 SCCACHE_ALLOW_INCREMENTAL=1
 export SCCACHE_DIR=$HOME/.cache/sccache SCCACHE_CACHE_SIZE=20G
+sccache=$HOME/.local/share/mise/shims/sccache
+if [ -x "$sccache" ] && [ -z "${RUSTC_WRAPPER+x}" ]; then export RUSTC_WRAPPER=$sccache; fi
 
 if [ -n "${HEAVY_ACTIVE:-}" ] || [ "${CARGO_HEAVY:-}" = off ]; then "${REAL[@]}" "$@"; fi
 case "$(cat /proc/$PPID/comm 2>/dev/null)" in rust-analyzer*) "${REAL[@]}" "$@" ;; esac

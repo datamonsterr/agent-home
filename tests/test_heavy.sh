@@ -147,8 +147,11 @@ ctypes.CDLL(None).prctl(15, b"MainThread", 0, 0, 0)  # PR_SET_NAME
 time.sleep(int(sys.argv[1]))
 PY
   py=$!
-  cp "$(type -P sleep)" "$work/esbuild"
-  "$work/esbuild" "$tag" & esb=$!
+  # Copy bash, because sleep can be a multi-call binary that rejects other names.
+  cp "$(type -P bash)" "$work/esbuild"
+  mkfifo "$work/hold"
+  # shellcheck disable=SC2016
+  "$work/esbuild" -c 'read -rt "$1" _ <>"$2"' esbuild "$tag" "$work/hold" & esb=$!
   sleep 0.5
   [ "$(cat "/proc/$py/comm")" = MainThread ] || fail 'fixture did not rename its comm'
   if "$ROOT/bin/heavy" true 2>/dev/null && systemd-run --user --scope --quiet -- true >/dev/null 2>&1; then

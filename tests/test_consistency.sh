@@ -19,9 +19,9 @@ done < <(find manifest skills config -name '*.json' | sort)
 echo "==> 2. Validate JSON templates render cleanly"
 b=$fail
 while IFS= read -r f; do
-  if ! HOME=/tmp/test-home AH_BIN_DIR=/tmp/test-home/.local/bin AH_SRC_DIR=/tmp/test-home/dev \
+  if ! HOME=/tmp/test-home AH_BIN_DIR=/tmp/test-home/.local/bin \
      XDG_CONFIG_HOME=/tmp/test-home/.config XDG_DATA_HOME=/tmp/test-home/.local/share \
-     OPENROUTER_API_KEY=dummy CONTEXT7_API_KEY=dummy ZAI_API_KEY=dummy \
+     OPENROUTER_API_KEY=dummy CONTEXT7_API_KEY=dummy \
      HF_TOKEN=dummy \
      envsubst <"$f" | jq empty 2>/dev/null; then
     err "template does not render to valid JSON: $f"
@@ -108,7 +108,7 @@ trap 'rm -rf "$tmp_home"' EXIT
 HOME="$tmp_home" XDG_CONFIG_HOME="$tmp_home/.config" XDG_DATA_HOME="$tmp_home/.local/share" \
   ./setup.sh --dry-run >/dev/null || err "setup.sh --dry-run failed"
 HOME="$tmp_home" XDG_CONFIG_HOME="$tmp_home/.config" XDG_DATA_HOME="$tmp_home/.local/share" \
-  ./setup.sh --only backup,tts --dry-run >/dev/null || err "setup.sh --only backup,tts --dry-run failed"
+  ./setup.sh --only backup,rust --dry-run >/dev/null || err "setup.sh --only backup,rust --dry-run failed"
 before_fail=$fail
 for target in \
   "$tmp_home/.claude/settings.json" \
@@ -148,42 +148,12 @@ run_skills >/dev/null || err "setup.sh --only skills failed"
 rm -rf "$sk_root"
 [ "$fail" -eq "$b" ] && pass "components/skills.sh installs the library and links core skills only into GOAT"
 
-echo "==> 8. Validate checkout, installation and backup safety"
+echo "==> 8. Validate installation and backup safety"
 b=$fail
 safe_root=$(mktemp -d)
 if ! env -i PATH=/usr/bin:/bin HOME="$safe_root" AH_ROOT="$ROOT" bash -seu -o pipefail -s "$safe_root" <<'FIXTURE'
 . "$AH_ROOT/lib/common.sh"
 work=$1
-upstream=$work/upstream
-git init -q -b main "$upstream"
-printf '%s\n' version > "$upstream/source.txt"
-git -C "$upstream" add source.txt
-git -C "$upstream" -c user.name=Fixture -c user.email=fixture@example.invalid commit -q -m initial
-pin=$(git -C "$upstream" rev-parse HEAD)
-mkdir "$work/unmanaged"
-printf '%s\n' local > "$work/unmanaged/local.txt"
-if (git_checkout "$upstream" "$work/unmanaged" "$pin"); then
-  echo 'accepted an unmanaged nonempty source directory' >&2
-  exit 1
-fi
-test ! -e "$work/unmanaged/.git"
-if (git_checkout "$upstream" "$work/checkout" missing-ref); then
-  echo 'accepted an unavailable source revision' >&2
-  exit 1
-fi
-git_checkout "$upstream" "$work/checkout" "$pin"
-test "$(git -C "$work/checkout" rev-parse HEAD)" = "$pin"
-test -f "$work/checkout/source.txt"
-if (git_checkout "$work/other" "$work/checkout" "$pin"); then
-  echo 'accepted a checkout from a different origin' >&2
-  exit 1
-fi
-printf 'local file\n' > "$work/checkout/local.txt"
-if (git_checkout "$upstream" "$work/checkout" "$pin"); then
-  echo 'accepted a dirty source checkout' >&2
-  exit 1
-fi
-test -f "$work/checkout/local.txt"
 for version in first second; do
   printf '%s\n' "$version" > "$work/config"
   backup "$work/config"
@@ -192,12 +162,19 @@ grep -qx first "$work"/config.agent-home-bak.*
 grep -qx second "$work"/config.agent-home-bak.*
 export OPENROUTER_API_KEY=fixture-value
 printf '%s\n' 'CONTEXT7_API_KEY=fixture-context' > "$work/setup.env"
-printf '\r\n  \r\n%s\r\n' 'ZAI_API_KEY=fixture-zai' >> "$work/setup.env"
+printf '\r\n  \r\n%s\r\n' 'ZAI_API_KEY=fixture-zai' 'TTS_SERVER_REPO=fixture-tts' 'TTS_SERVER_REF=fixture-ref' >> "$work/setup.env"
 printf '%s\n' '${CONTEXT7_API_KEY}' > "$work/template"
-load_env "$work/setup.env"
+load_env "$work/setup.env" 2>"$work/env-warnings"
+for retired in ZAI_API_KEY TTS_SERVER_REPO TTS_SERVER_REF; do
+  grep -Fq "ignoring retired variable $retired" "$work/env-warnings"
+  test ! -v "$retired"
+done
+if grep -Fq fixture- "$work/env-warnings"; then
+  echo 'retired .env warning exposed a value' >&2
+  exit 1
+fi
 bash -c 'test -z "${OPENROUTER_API_KEY+x}${CONTEXT7_API_KEY+x}"'
 test "$(render "$work/template")" = fixture-context
-test "$ZAI_API_KEY" = fixture-zai
 run_sh 'test -z "${OPENROUTER_API_KEY+x}"'
 (
   # shellcheck source=components/mcp.sh
@@ -294,10 +271,10 @@ bash "$AH_ROOT/setup.sh" --only configs >/dev/null
 jq -e '.permission == "deny" and (.permissions | not) and .custom == true' "$HOME/.config/opencode/opencode.json" >/dev/null
 FIXTURE
 then
-  err "checkout, installer, backup or secret-file fixture failed"
+  err "installer, backup or secret-file fixture failed"
 fi
 rm -rf "$safe_root"
-[ "$fail" -eq "$b" ] && pass "checkouts, installer environment, backups and secret modes behave safely"
+[ "$fail" -eq "$b" ] && pass "installer environment, backups and secret modes behave safely"
 
 bash tests/test_setup.sh || err 'setup acceptance fixtures failed'
 

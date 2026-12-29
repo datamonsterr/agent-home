@@ -28,6 +28,9 @@ SH
   chmod +x "$fixture/bin/$utility"
 done
 
+printf '#!/bin/bash\nexit 1\n' >"$fixture/bin/systemctl"
+chmod +x "$fixture/bin/systemctl"
+
 mkdir -p "$fixture/home/.gemini/config"
 printf '%s\n' '{"mcpServers":{"context7":{"headers":{"CONTEXT7_API_KEY":"fixture-configured"}}}}' >"$fixture/home/.gemini/config/mcp_config.json"
 setup() {
