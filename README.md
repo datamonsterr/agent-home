@@ -36,7 +36,7 @@ Without supplied credentials, follow the Tailscale and GitHub CLI login prompts 
 
 ## What it installs
 
-Bootstrap installs base packages and Tailscale, sets up the agent account and systemd linger, authenticates GitHub CLI, and clones both repos. It runs the dotfiles installer as root on the `headless` branch in `~/dotfiles`, or as the desktop user on the `main` branch in `~/dotfiles-debian`.
+Bootstrap installs base packages and Tailscale, sets up the agent account and systemd linger, authenticates GitHub CLI, and clones both repos. It runs the dotfiles installer as root on the `headless` branch in `~/dotfiles` (`t3os-headless` on [t3os](https://github.com/pingdotgg/t3os)), or as the desktop user on the `main` branch in `~/dotfiles-debian`.
 
 Agent-home installs the CLIs and their configs, verified GOAT 2, the skill library and GOAT core skills, and user services for heavy jobs, memory and disk cleanup. Headless uses the GOAT 2 host service. Laptop installs the desktop app under `~/.local/opt` and adds a launcher, Rust tooling, the cargo-heavy shim, and sccache. GOAT 2 manages updates for existing installs.
 

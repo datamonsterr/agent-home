@@ -328,6 +328,18 @@ test_order_and_secrets() {
   pass "order, secrets redaction/cleanup, env contracts, and summary"
 }
 
+# t3os owns part of the system setup, so it has its own dotfiles branch.
+test_t3os_dotfiles_branch() {
+  setup_env t3os
+  touch "$STATE/user_exists" "$STATE/ts_running" "$STATE/gh_authed" "$WORK/t3os-settings"
+  local out
+  out=$(run_bootstrap BOOTSTRAP_T3OS_SETTINGS="$WORK/t3os-settings" 2>&1) ||
+    { printf '%s\n' "$out" >&2; fail "bootstrap failed on t3os"; }
+  grep -Eq '^git clone .*--branch t3os-headless .*dotfiles' "$LOG" || fail "t3os did not get its dotfiles branch"
+  grep -Fxq 'DOTFILES_BRANCH=t3os-headless' "$STATE/dotfiles_env" || fail "installer did not get the t3os branch"
+  pass "t3os uses its own dotfiles branch"
+}
+
 # 2. Rerun skips login when already up and uses pull --ff-only.
 test_rerun_skips_login() {
   setup_env rerun
@@ -441,6 +453,7 @@ test_env_install() {
 }
 
 test_order_and_secrets
+test_t3os_dotfiles_branch
 test_rerun_skips_login
 test_missing_dotfiles_continues
 test_failed_step7_prints_summary

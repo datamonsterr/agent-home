@@ -1,0 +1,94 @@
+#!/bin/bash
+# Replaces the disk of this PC with the golden image. ERASES THE DISK. Runs in the rescue, detached, so a lost
+# connection does not matter:  setsid -f rescue-deploy /run/deploy/deploy.env
+# Settings: DISK (/dev/disk/by-id/...), DISK_BYTES, IMAGE (qcow2, in RAM), IMAGE_SHA256, FIRMWARE, REBOOT=1
+# Progress: /run/deploy/status, and all of it in /run/deploy/log. It never restarts after a failure.
+set -Eeuo pipefail
+export LVM_SUPPRESS_FD_WARNINGS=1
+work=/run/deploy
+exec >>$work/log 2>&1 </dev/null
+step=start
+say() { step=$1; echo "$(date -u +%T) $1" | tee $work/status; }
+trap 'echo "$(date -u +%T) FAILED in: $step (line $LINENO). The rescue stays up." | tee $work/status' ERR
+# shellcheck disable=SC1090
+. "${1:?}"
+exec 9>$work/lock
+flock -n 9 || { echo "another deploy runs"; exit 1; }
+
+say "checking"
+[ -e /run/rescue/log ] || { echo "not the rescue"; false; }
+touch /run/rescue/hold
+disk=$(readlink -f "$DISK")
+[ -b "$disk" ] && [ "$(blockdev --getsize64 "$disk")" = "$DISK_BYTES" ]
+[ "$(qemu-img info --output=json "$IMAGE" | jq '."virtual-size"')" = "$DISK_BYTES" ]
+echo "$IMAGE_SHA256  $IMAGE" | sha256sum -c -
+[ -s /run/rescue/adopted/ssh_host_ed25519_key ]
+umount /run/rescue/old 2>/dev/null || true
+umount /run/new 2>/dev/null || true
+vgchange -an >/dev/null 2>&1 || true
+# Not "! grep": set -e ignores that.
+if lsblk -nro MOUNTPOINTS "$disk" | grep -q .; then echo "something on $disk is mounted"; false; fi
+swapoff -a || true
+# The new system has this volume group too, and two with one name do not start. (The rescue has no /dev/fd for <().)
+while read -r vg pv; do
+  if [ "$vg" = ubuntu-vg ] && [[ " $(lsblk -nrspo NAME "$pv" | paste -sd' ') " != *" $disk "* ]]; then
+    echo "another disk has a volume group ubuntu-vg too: $pv. Rename it with vgrename"; false
+  fi
+done <<<"$(pvs --noheadings -o vg_name,pv_name)"
+
+say "erasing $disk"
+zeros=()
+if blkdiscard -f "$disk"; then
+  # Many SSDs read back zeros after a discard, and then the empty parts need no write. The check below proves it.
+  cmp -n 1073741824 "$disk" /dev/zero && zeros=(--target-is-zero)
+fi
+write() { qemu-img convert -n -W -m 8 -t none -T none -f qcow2 -O raw "$@" "$IMAGE" "$disk"; sync; blockdev --flushbufs "$disk"; }
+same() { echo 3 >/proc/sys/vm/drop_caches; qemu-img compare -T none -f qcow2 -F raw "$IMAGE" "$disk"; }
+say "writing the image ${zeros[*]}"
+write "${zeros[@]}"
+say "comparing every byte"
+if ! same; then
+  ((${#zeros[@]})) || false
+  say "writing the image again, also the empty parts"
+  write
+  say "comparing every byte again"
+  same
+fi
+
+say "moving the identity of this PC to the new system"
+vgchange -an
+for try in {1..10}; do blockdev --rereadpt "$disk" && break; ((try < 10)) || false; udevadm settle; sleep 2; done
+udevadm trigger --subsystem-match=block --action=change
+udevadm settle
+vgchange -ay ubuntu-vg
+udevadm settle
+root=/run/new
+mkdir -p $root
+mount /dev/ubuntu-vg/ubuntu-lv $root
+for f in ssh_host_ed25519_key:600 ssh_host_ed25519_key.pub:644; do
+  install -m "${f#*:}" "/run/rescue/adopted/${f%:*}" "$root/etc/ssh/${f%:*}"
+done
+if [ -s /run/rescue/adopted/tailscaled.state ]; then
+  install -d -m 700 $root/var/lib/tailscale
+  install -m 600 /run/rescue/adopted/tailscaled.state $root/var/lib/tailscale/tailscaled.state
+  # t3os must reach the tailnet only if the rescue did, with a copy of the same state. Without this, a PC with a
+  # Tailscale that is not signed in would never confirm, and end in the rescue.
+  if timeout 10 tailscale status --json --peers=false 2>/dev/null | grep -q '"BackendState": "Running"'; then
+    touch $root/etc/t3os/remote-tailscale
+  else
+    echo "the rescue is not in a tailnet, so t3os does not have to be"
+  fi
+fi
+umount $root
+e2fsck -fn /dev/ubuntu-vg/ubuntu-lv
+vgchange -an ubuntu-vg
+sync
+blockdev --flushbufs "$disk"
+if [ "${FIRMWARE:-bios}" = uefi ]; then
+  say "adding the boot entry"
+  esp=$(lsblk -nrpo NAME,FSTYPE "$disk" | awk '$2 == "vfat" { print $1; exit }')
+  # The PC also finds EFI/BOOT by itself, so a firmware that refuses the entry does not stop this.
+  efibootmgr -q -c -d "$disk" -p "$(cat "/sys/class/block/${esp##*/}/partition")" -L ubuntu -l '\EFI\ubuntu\shimx64.efi' || true
+fi
+say "done"
+if [ "${REBOOT:-0}" = 1 ]; then sleep 5; rescue-reboot; fi
