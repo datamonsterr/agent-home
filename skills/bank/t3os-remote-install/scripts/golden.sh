@@ -10,6 +10,7 @@ steps=${*:-iso install seal pack}
 rescue=$T3OS_REMOTE/rescue
 raw=$pc/disk.raw iso=$pc/t3os.iso
 [[ -s $pc/build.env ]] || die "write $pc/build.env first"
+! grep -q '^ *\(export \)\?TS_AUTHKEY' "$pc/build.env" || die "no Tailscale key in build.env: the rehearsal would use it. Join after the install"
 tools
 for step in $steps; do case $step in
   iso)

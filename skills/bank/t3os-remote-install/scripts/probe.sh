@@ -29,6 +29,17 @@ put DISK_SERIAL "$(lsblk -dno SERIAL "$disk" | tr -d ' ')"
 put DISK_WWN "$(lsblk -dno WWN "$disk" | tr -d ' ')"
 put DISK "$(for l in /dev/disk/by-id/{ata,nvme,scsi,virtio}-*; do [ "$(readlink -f "$l")" = "$disk" ] && echo "$l"; done | head -n 1)"
 put OTHER_DISKS "$(lsblk -dbnro NAME,TYPE,SIZE,TRAN | awk -v d="${disk##*/}" '$2 == "disk" && $1 != d && $4 != "usb" && $3 > 1e8 && $1 !~ /^zram/ { print $1 }' | paste -sd' ')"
+# What the backup does not hold and the install erases: any other file system on this disk.
+put NOT_IN_BACKUP "$(for n in $(lsblk -nrpo NAME "$disk" | sort -u); do
+  fs=$(lsblk -dnro FSTYPE "$n") at=$(findmnt -nro TARGET --source "$n")
+  case $fs in '' | swap | LVM2_member) continue ;; esac
+  grep -qxE '/|/boot|/boot/efi|/efi' <<<"$at" || echo "$n=$fs"
+done | paste -sd' ')"
+put ENCRYPTED "$(lsblk -nrspo TYPE "$root" | grep -c crypt)"
+# The new system has a volume group of this name too, and two of them do not start.
+put OTHER_VG "$(pvs --noheadings -o vg_name,pv_name 2>/dev/null | while read -r vg pv; do
+  [ "$vg" != ubuntu-vg ] || lsblk -nrspo NAME "$pv" | grep -qx "$disk" || echo "$pv"
+done | paste -sd' ')"
 put ROOT_UUID "$(findmnt -no UUID /)"
 put ROOT_FS "$(findmnt -no FSTYPE /)"
 put BOOT_FS "$(findmnt -no FSTYPE -T /boot)"
@@ -40,6 +51,7 @@ put NIC "$nic"
 put NIC_DRIVER "$(basename "$(readlink -f "/sys/class/net/$nic/device/driver")")"
 put NIC_WIFI "$([ -d "/sys/class/net/$nic/wireless" ] && echo 1 || echo 0)"
 put LAN_IP "$(ip -4 -o addr show "$nic" | awk '{ split($4, a, "/"); print a[1]; exit }')"
+put DHCP "$(ip -4 -o addr show "$nic" | grep -c dynamic)"
 put TS_IP "$(tailscale ip -4 2>/dev/null | head -n 1)"
 put TS_STATE "$(python3 -I -c 'import json; print("plain" if "_machinekey" in json.load(open("/var/lib/tailscale/tailscaled.state")) else "unknown")' 2>/dev/null || echo none)"
 put TIMEZONE "$(readlink -f /etc/localtime | sed 's|.*/zoneinfo/||')"
@@ -56,6 +68,13 @@ no() { echo "STOP: $*"; bad=1; }
 [[ -n $DISK ]] || no "the disk has no stable name below /dev/disk/by-id"
 ((DISK_BYTES >= 60000000000)) || no "the disk is too small"
 [[ $DISK_SECTOR == 512 ]] || no "the disk has sectors of $DISK_SECTOR bytes. The image here has 512"
+[[ $ROOT_FS == ext4 || $ROOT_FS == xfs ]] || no "the backup knows ext4 and xfs, not $ROOT_FS"
+[[ $ENCRYPTED == 0 ]] || no "the disk is encrypted: the rescue cannot open it"
+[[ -z $OTHER_VG ]] || no "another disk has a volume group ubuntu-vg too: $OTHER_VG. Rename it (vgrename) or take the disk out"
+if [[ -n $NOT_IN_BACKUP ]]; then
+  if [[ ${LOSE_PARTITIONS:-} == 1 ]]; then echo "NOTE: erased without a backup: $NOT_IN_BACKUP"
+  else no "these are erased too, and the backup does not hold them: $NOT_IN_BACKUP. Copy them away, then set LOSE_PARTITIONS=1"; fi
+fi
 ((RAM_MB >= 7000)) || no "less than 8 GB of RAM: the image does not fit next to the rescue"
 [[ $NIC_WIFI == 0 ]] || no "the PC is on Wi-Fi. The rescue needs a cable"
 [[ -n $GRUB_REBOOT ]] || no "no grub-reboot: there is no safe way to start the rescue once"
@@ -64,6 +83,7 @@ no() { echo "STOP: $*"; bad=1; }
 ((BOOT_FREE_MB >= 700)) || no "less than 700 MB free in /boot"
 [[ $SECURE_BOOT != 1 ]] || no "Secure Boot is on: the old GRUB may refuse the kernel of Ubuntu. Test arm.sh first"
 [[ -z $OTHER_DISKS ]] || echo "NOTE: other internal disks stay as they are: $OTHER_DISKS"
+[[ $DHCP != 0 ]] || echo "NOTE: the address looks fixed. The rescue and t3os ask DHCP for one, so $LAN_IP may change"
 [[ $TS_STATE == plain ]] || echo "NOTE: Tailscale state: $TS_STATE. Without a plain state file, the PC does not come back on the tailnet by itself"
 ((bad)) && exit 1
 say "this PC can be installed remotely"

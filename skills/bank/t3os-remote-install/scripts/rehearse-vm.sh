@@ -75,8 +75,8 @@ ENV
     say "t3os answers with the host key of the old system"
     last=
     while kill -0 $vm 2>/dev/null; do
-      now=$(check "$user@127.0.0.1" 'ls -t /var/lib/t3os | head -n 1' 2>/dev/null) || true
-      [[ -z $now || $now == "$last" ]] || { say "step: $now"; last=$now; }
+      now=$(check "$user@127.0.0.1" 'cd /var/lib/t3os && ls -t *.log | head -n 1' 2>/dev/null) || true
+      [[ -z $now || $now == "$last" ]] || { say "step: ${now%.log}"; last=$now; }
       sleep 10
     done
     wait $vm || die "first start did not end with a restart"
@@ -87,6 +87,9 @@ ENV
     sleep 60
     check "$user@127.0.0.1" 'cat /etc/t3os/build-id /etc/issue.d/t3os.issue; uname -r; sudo grub-editenv /boot/grub/grubenv list
       systemctl --failed --no-legend; systemctl is-enabled t3os-remote-confirm; ls /var/lib/t3os; df -h / /home /boot; t3os-doctor' || true
+    # Only the start after the first one may confirm the install.
+    confirm=$(check "$user@127.0.0.1" 'sudo journalctl -u t3os-remote-confirm -o cat --no-pager; sudo grub-editenv /boot/grub/grubenv list')
+    [[ $confirm == *'to be confirmed after the first start'*'this install is confirmed'*t3os_confirmed=1* ]] || die "confirmed at the wrong time: $confirm"
     check "$user@127.0.0.1" 'sudo systemctl poweroff' || true
     wait $vm || true ;;
   fallback)

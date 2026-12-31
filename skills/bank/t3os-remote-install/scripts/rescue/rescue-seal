@@ -3,7 +3,7 @@
 # in the VM that made the install:  rescue-seal <disk> <dir with vmlinuz and rescue.img> <bios|uefi> <disk on the real PC>
 #  - BIOS: changes GPT to an MBR with an active partition, because old firmware may not start from GPT.
 #  - Puts the rescue on /boot. GRUB starts it when t3os did not confirm itself after two starts.
-#  - Adds a service to t3os that confirms the install as soon as the PC is reachable.
+#  - Adds a service to t3os that confirms the install once the PC is reachable after its first start.
 set -Eeuo pipefail
 trap 'echo "seal: FAILED at line $LINENO" >&2' ERR
 disk=${1:?} files=${2:?} firmware=${3:?} real=${4:?}
@@ -63,6 +63,7 @@ cat >$root/usr/local/sbin/t3os-remote-confirm <<'CONFIRM'
 #!/bin/bash
 # Confirms a remote install once this PC is reachable: SSH answers, there is a default route, and Tailscale is
 # up when the old system had a login. If that does not happen in 15 minutes, restart. After two such starts, GRUB takes the rescue.
+# The first start brings a new kernel, so it does not confirm. It only gives the next start both tries again.
 reachable() {
   (exec 3<>/dev/tcp/127.0.0.1/22 && read -r -t 5 banner <&3 && [[ $banner == SSH-* ]]) 2>/dev/null || return 1
   ip route show default | grep -q . || return 1
@@ -70,7 +71,12 @@ reachable() {
     timeout 10 tailscale status --json 2>/dev/null | grep -q '"BackendState": "Running"'
 }
 while (($(cut -d. -f1 /proc/uptime) < 900)); do
-  if reachable; then
+  if reachable && [[ ! -e /var/lib/t3os/done ]]; then
+    grub-editenv /boot/grub/grubenv set t3os_tries=2
+    sync
+    echo "reachable: to be confirmed after the first start"
+    exit 0
+  elif reachable; then
     grub-editenv /boot/grub/grubenv set t3os_confirmed=1
     sync
     echo "reachable: this install is confirmed"

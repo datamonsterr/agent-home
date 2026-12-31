@@ -9,13 +9,16 @@ wait_for "$user" 60 || die "the PC does not answer"
 pc_ssh "$user" 'sudo bash -s' <<'REMOTE'
 set -euo pipefail
 [[ -e /var/lib/t3os/done ]] || { echo "finish: the first start of t3os is not done"; exit 1; }
-grub-editenv /boot/grub/grubenv list | grep -qx t3os_confirmed=1 || { echo "finish: this install is not confirmed"; exit 1; }
-grep -q 't3os remote rescue' /boot/grub/custom.cfg
-# The menu goes first: it starts the rescue when its variables are gone.
-rm /boot/grub/custom.cfg
+# Without the menu, an earlier run stopped halfway: do the rest.
+if [[ -e /boot/grub/custom.cfg ]]; then
+  grub-editenv /boot/grub/grubenv list | grep -qx t3os_confirmed=1 || { echo "finish: this install is not confirmed"; exit 1; }
+  grep -q 't3os remote rescue' /boot/grub/custom.cfg
+  # The menu goes first: it starts the rescue when its variables are gone.
+  rm /boot/grub/custom.cfg
+fi
 grub-editenv /boot/grub/grubenv unset t3os_tries t3os_confirmed
-systemctl disable --quiet t3os-remote-confirm.service
-rm -r /boot/t3os-rescue
+[[ ! -e /etc/systemd/system/t3os-remote-confirm.service ]] || systemctl disable --quiet t3os-remote-confirm.service
+rm -rf /boot/t3os-rescue
 rm -f /etc/systemd/system/t3os-remote-confirm.service /usr/local/sbin/t3os-remote-confirm /etc/t3os/remote-tailscale
 systemctl daemon-reload
 sync

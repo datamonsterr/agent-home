@@ -40,7 +40,7 @@ udevadm settle -t 30
 adopt() {
   local src=$1 dev type opts=ro f
   case $src in
-    UUID=*) dev=$(blkid -U "${src#UUID=}") ;;
+    UUID=*) vgchange -ay >/dev/null 2>&1; udevadm settle -t 10; dev=$(blkid -U "${src#UUID=}") ;;
     LV=*) vgchange -ay "$(cut -d/ -f1 <<<"${src#LV=}")" >/dev/null 2>&1; udevadm settle -t 10; dev=/dev/${src#LV=} ;;
   esac
   [ -b "$dev" ] || { log "adopt: no device for $src"; return 1; }

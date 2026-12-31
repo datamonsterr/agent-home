@@ -6,17 +6,28 @@
 . "$(dirname "$0")/common.sh"
 load "${1:-}"
 [[ ${2:-} == erase ]] || die "usage: deploy.sh <name> erase"
-[[ -s $pc/backup/root.tar.zst || ${NO_BACKUP:-} == 1 ]] || die "no backup. Run backup.sh, or set NO_BACKUP=1"
 user=$(sed -n 's/^T3OS_USER=//p' "$pc/build.env")
 wait_for root 60 || die "the rescue does not answer"
 status() { pc_ssh root 'cat /run/deploy/status 2>/dev/null' 2>/dev/null; }
+if [[ $(status) == *FAILED* ]]; then
+  say "the last try failed, starting again"
+  pc_ssh root 'mv /run/deploy/log /run/deploy/log.old; rm /run/deploy/status'
+  retry=1
+fi
 if [[ -z $(status) ]]; then
+  if [[ ${NO_BACKUP:-} != 1 && -z ${retry:-} ]]; then
+    [[ -s $pc/backup/root.tar.zst && -s $pc/backup/sha256 ]] || die "no backup. Run backup.sh, or set NO_BACKUP=1"
+    [[ $(<"$pc/backup/sha256") == "$(pc_ssh root 'cat /run/rescue/backup.sha256 2>/dev/null')" ]] ||
+      die "the PC was restarted after the backup, so it can be old. Move it away and run backup.sh again, or set NO_BACKUP=1"
+  fi
   pc_ssh root rescue-hold
   say "copying the image to the RAM of the PC"
+  sent=
   for _ in {1..20}; do
-    rsync --partial --append-verify --info=progress2 -e "ssh ${pc_opts[*]}" "$pc/golden.qcow2" "root@$addr:/tmp/golden.qcow2" && break
-    say "the connection broke, going on"; sleep 5; wait_for root 600
+    rsync --partial --append-verify --info=progress2 -e "ssh ${pc_opts[*]}" "$pc/golden.qcow2" "root@$addr:/tmp/golden.qcow2" && sent=1 && break
+    say "the connection broke, going on"; sleep 5; wait_for root 600 || die "the rescue does not answer. Nothing was erased"
   done
+  [[ -n $sent ]] || die "the image does not arrive. Nothing was erased"
   pc_ssh root "mkdir -p /run/deploy && cat >/run/deploy/deploy.env" <<ENV
 DISK='$DISK'
 DISK_BYTES=$DISK_BYTES
@@ -31,9 +42,10 @@ last=
 while :; do
   now=$(status) || true
   [[ -z $now || $now == "$last" ]] || { say "$now"; last=$now; }
-  case $now in *FAILED*) pc_ssh root 'tail -n 30 /run/deploy/log'; die "nothing restarts by itself. Fix it in the rescue" ;; *" done") break ;; esac
-  # A missed "done" shows itself: the user of the new system can log in.
-  [[ -n $now ]] || ! reach "$user" || break
+  case $now in *FAILED*) pc_ssh root 'tail -n 30 /run/deploy/log'; die "nothing restarts by itself. Fix the cause in the rescue, then run this again" ;; *" done") break ;; esac
+  # A missed "done" shows itself: the user of the new system can log in. The rescue goes first: it may only have
+  # missed one question.
+  [[ -n $now ]] || reach root || ! reach "$user" || break
   sleep 5
 done
 say "the PC restarts into t3os"

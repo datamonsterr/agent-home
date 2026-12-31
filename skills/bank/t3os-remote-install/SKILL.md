@@ -18,14 +18,15 @@ If something fails, the PC comes back by itself:
 | --- | --- |
 | Nobody holds the rescue | Its timer restarts the PC, and the old system starts. Nothing was changed |
 | The write or its byte check fails | The rescue stays up, reachable by SSH as root |
-| t3os is not reachable 15 minutes after a start | It restarts. After two such starts, GRUB starts the rescue from `/boot` |
+| t3os is not reachable 15 minutes after a start | It restarts. After two such starts, GRUB starts the rescue from `/boot`. This holds until t3os was reachable once after its own first restart |
 
 Not covered: a kernel that hangs without a panic, a dead disk, and a power cut during the write. Then somebody must go to the PC. Say this to the user before the first run.
 
 ## What you need
 
 - **Here:** x86-64 Linux with `/dev/kvm`, Docker, `rsync`, and 60 GB free, plus the size of the backup. No root. Run nothing of this on the PC itself.
-- **The PC:** x86-64, one disk, GRUB, wired network with DHCP, SSH with a key for a user with `sudo` without a password. `probe.sh` checks this and stops at what does not fit.
+- **The PC:** x86-64, GRUB, wired network with DHCP, SSH with a key for a user with `sudo` without a password. The old system is on one disk, on ext4 or XFS, with or without LVM, not encrypted. `probe.sh` checks this and stops at what does not fit. It only notes a fixed address and other disks: read its notes.
+- **Only `/` is backed up.** `probe.sh` stops when the disk has other file systems, such as a separate `/home` or a Windows partition, because they are erased too. Copy them to another computer first. Set `LOSE_PARTITIONS=1` only when the user has said that they may go.
 - **The user's yes** for erasing that disk. It names the PC and the disk.
 
 `$S` is the `scripts` folder of this skill. State is in `~/.config/t3os/remote/<name>/`, private to you. Each script can run again after a stop. Long ones belong in the background, with their output in a file.
@@ -47,7 +48,7 @@ About 2 hours in all, most of it waiting. The old system is off from the backup 
    T3OS_INSTALL_PING=0
    ```
 
-   `SSH_KEYS_FILE` holds `~/.ssh/t3os.pub` and each key that must get in later. Leave out `TS_AUTHKEY_FILE` when the PC is already in the tailnet: it keeps its login.
+   `SSH_KEYS_FILE` holds `~/.ssh/t3os.pub` and each key that must get in later. A PC that is in a tailnet keeps its login. Never set a Tailscale key here: the rehearsal would join with it. A PC without Tailscale joins after the install with `sudo tailscale up --operator=$USER`, and the user opens the link.
 5. `$S/build-rescue.sh`, then `$S/golden.sh <name>`. About 10 minutes. After any change to `rescue/`, run both again (`golden.sh <name> seal pack` is enough) and rehearse again: the image holds a copy of the rescue.
 
 ## 2. Rehearse
@@ -62,20 +63,19 @@ Both must pass. Do not skip them because the last PC worked.
 
 1. Write down what must live on: logins, agent state, CI runners, services and timers of the system and the user, other accounts, cron, Docker volumes. Check each Git checkout for uncommitted and unpushed work.
 2. Stop CI runners, so that no job starts on a PC that goes away.
-3. `$S/arm.sh <name> hold`, then `$S/backup.sh <name>`. It copies the root file system without caches and checks the copy. Give paths to leave out as `./path`.
-
+3. `$S/arm.sh <name> hold`, then `$S/backup.sh <name>`. It copies the root file system without caches and checks the copy. Give paths to leave out as `./path`. Changed your mind? `ssh root@<address> rescue-reboot` starts the old system again. After that, the backup is old: `deploy.sh` refuses it.
 4. Test the copy, because it will be the only one: unpack a part of it into a private folder, open its databases (`pragma quick_check`), look for the login files by name and size, then delete that folder.
 
 The backup holds every login of the PC. It stays on this computer, private. Never print from it.
 
 ## 4. Replace
 
-`$S/deploy.sh <name> erase`. From here the old system is gone. The script follows the PC until t3os answers. If it stops, run it again: it goes on, or only follows.
+`$S/deploy.sh <name> erase`. From here the old system is gone. The script follows the PC until t3os answers. If it stops, run it again: it goes on, only follows, or starts a failed try again.
 
 Then wait for the end of the first start. t3os restarts the PC once by itself, so do not work on it before that:
 
 ```bash
-ssh <pc> 'ls /var/lib/t3os/done && uptime && cat /etc/issue.d/t3os.issue'   # "ready", and up since after "done"
+$S/with.sh <name> ssh <name> 'ls /var/lib/t3os/done && uptime && cat /etc/issue.d/t3os.issue'   # "ready", and up since after "done"
 ```
 
 ## 5. Bring the machine back
@@ -103,7 +103,7 @@ In this order. `desktop.sh` changes the settings of Claude Code and Codex, so it
   - **System:** `docker run`, `docker build`, `bwrap`, a VNC login, the port of T3 Code from another machine, the runners online at GitHub.
 - Restart once more and check again. That is the state the PC has after the next power cut.
 - Then `$S/finish.sh <name>` takes the rescue off the PC, and one more restart shows that it starts without it. Do not leave the rescue there for good: when GRUB loses its variables, the rescue starts instead of t3os.
-- Delete `golden.qcow2`, `disk.raw`, `rehearsal.raw` and `t3os.iso` here.
+- Delete `golden.qcow2`, `disk.raw`, `rehearsal.raw` and `t3os.iso` here, and `~/t3os/stick/.cache/stage`: it holds the settings of the install.
 - The backup is the last copy of the old system, and it holds logins. Tell the user its path. When they want it gone, run `$S/restore.sh <name> missing` first: it lists by folder what the PC does not have. Put back what cannot be made again, such as SSH keys of `root`, and check that old Git clones have nothing unpushed. Then delete the `backup` folder.
 - Tell the user what only they can do: pair T3 Code (`t3 pair` prints secrets, so never run it), and the key expiry of Tailscale.
 
@@ -112,7 +112,7 @@ In this order. `desktop.sh` changes the settings of Claude Code and Codex, so it
 | You see | Do |
 | --- | --- |
 | No answer after `arm.sh` | Wait for the timer (15 minutes), then try the old user. The rescue log is on the screen of the PC only |
-| `FAILED in: ...` from `deploy.sh` | `ssh root@<address> cat /run/deploy/log`. Fix it in the rescue. Do not restart: the disk is half written |
-| `root` answers instead of the t3os user after the deploy | t3os was not reachable twice. Mount `/dev/ubuntu-vg/ubuntu-lv` and read `/var/log/journal` with `journalctl -D` |
+| `FAILED in: ...` from `deploy.sh` | Read the log it prints, fix the cause, run `deploy.sh` again. Do not restart the PC, unless it failed in `checking`: later, the disk is half written |
+| `root` answers instead of the t3os user after the deploy | t3os was not reachable twice. Mount `/dev/ubuntu-vg/ubuntu-lv` and read `/var/log/journal` with `journalctl -D`. Every restart leads back here until you allow t3os two more starts: mount the ext4 partition of `/boot` on `/mnt`, `grub-editenv /mnt/grub/grubenv set t3os_tries=2`, `umount /mnt`, `rescue-reboot`. Or write it again: `NO_BACKUP=1 $S/deploy.sh <name> erase` |
 | The first start hangs at a step | `/var/lib/t3os/<step>.log` on the PC |
 | The host key changed | Stop. It is another machine, or the old key was not carried over |
