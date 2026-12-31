@@ -71,12 +71,13 @@ reachable() {
     timeout 10 tailscale status --json 2>/dev/null | grep -q '"BackendState": "Running"'
 }
 while (($(cut -d. -f1 /proc/uptime) < 900)); do
-  if reachable && [[ ! -e /var/lib/t3os/done ]]; then
-    grub-editenv /boot/grub/grubenv set t3os_tries=2
-    sync
-    echo "reachable: to be confirmed after the first start"
-    exit 0
-  elif reachable; then
+  if reachable; then
+    if [[ ! -e /var/lib/t3os/done ]]; then
+      grub-editenv /boot/grub/grubenv set t3os_tries=2
+      sync
+      echo "reachable: to be confirmed after the first start"
+      exit 0
+    fi
     grub-editenv /boot/grub/grubenv set t3os_confirmed=1
     sync
     echo "reachable: this install is confirmed"

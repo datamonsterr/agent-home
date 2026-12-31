@@ -29,6 +29,12 @@ vgchange -an >/dev/null 2>&1 || true
 # Not "! grep": set -e ignores that.
 if lsblk -nro MOUNTPOINTS "$disk" | grep -q .; then echo "something on $disk is mounted"; false; fi
 swapoff -a || true
+# The new system has this volume group too, and two with one name do not start. (The rescue has no /dev/fd for <().)
+while read -r vg pv; do
+  if [ "$vg" = ubuntu-vg ] && [[ " $(lsblk -nrspo NAME "$pv" | paste -sd' ') " != *" $disk "* ]]; then
+    echo "another disk has a volume group ubuntu-vg too: $pv. Rename it with vgrename"; false
+  fi
+done <<<"$(pvs --noheadings -o vg_name,pv_name)"
 
 say "erasing $disk"
 zeros=()
@@ -67,7 +73,7 @@ if [ -s /run/rescue/adopted/tailscaled.state ]; then
   install -m 600 /run/rescue/adopted/tailscaled.state $root/var/lib/tailscale/tailscaled.state
   # t3os must reach the tailnet only if the rescue did, with a copy of the same state. Without this, a PC with a
   # Tailscale that is not signed in would never confirm, and end in the rescue.
-  if timeout 10 tailscale status --json 2>/dev/null | grep -q '"BackendState": "Running"'; then
+  if timeout 10 tailscale status --json --peers=false 2>/dev/null | grep -q '"BackendState": "Running"'; then
     touch $root/etc/t3os/remote-tailscale
   else
     echo "the rescue is not in a tailnet, so t3os does not have to be"

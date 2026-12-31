@@ -20,7 +20,7 @@ If something fails, the PC comes back by itself:
 | The write or its byte check fails | The rescue stays up, reachable by SSH as root |
 | t3os is not reachable 15 minutes after a start | It restarts. After two such starts, GRUB starts the rescue from `/boot`. This holds until t3os was reachable once after its own first restart |
 
-Not covered: a kernel that hangs without a panic, a dead disk, and a power cut during the write. Then somebody must go to the PC. Say this to the user before the first run.
+Not covered: a t3os that stops before its services start (a kernel that hangs, an emergency shell), a dead disk, and a power cut during the write. Then somebody must go to the PC. Say this to the user before the first run.
 
 ## What you need
 
