@@ -105,7 +105,8 @@ In this order. `desktop.sh` changes the settings of Claude Code and Codex, so it
 - Then `$S/finish.sh <name>` takes the rescue off the PC, and one more restart shows that it starts without it. Do not leave the rescue there for good: when GRUB loses its variables, the rescue starts instead of t3os.
 - Delete `golden.qcow2`, `disk.raw`, `rehearsal.raw` and `t3os.iso` here, and `~/t3os/stick/.cache/stage`: it holds the settings of the install.
 - The backup is the last copy of the old system, and it holds logins. Tell the user its path. When they want it gone, run `$S/restore.sh <name> missing` first: it lists by folder what the PC does not have. Put back what cannot be made again, such as SSH keys of `root`, and check that old Git clones have nothing unpushed. Then delete the `backup` folder.
-- Tell the user what only they can do: pair T3 Code (`t3 pair` prints secrets, so never run it), and the key expiry of Tailscale.
+- Ask whether the user wants T3 Code. If they work only in GOAT: `systemctl --user disable --now t3code.service` on the PC. That frees about 250 MB or more and closes port 3773. The screens of t3os do not need it. After that, `t3os-doctor` always reports `jobs.t3-local FAIL`. If they want it, they pair it: `t3 pair` prints secrets, so never run it.
+- Tell the user when the Tailscale key of the PC expires.
 
 ## When something is wrong
 
