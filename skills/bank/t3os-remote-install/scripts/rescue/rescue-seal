@@ -1,0 +1,123 @@
+#!/bin/bash
+# Prepares a fresh t3os install (never started yet) for a machine that nobody can touch. Runs in the rescue,
+# in the VM that made the install:  rescue-seal <disk> <dir with vmlinuz and rescue.img> <bios|uefi> <disk on the real PC>
+#  - BIOS: changes GPT to an MBR with an active partition, because old firmware may not start from GPT.
+#  - Puts the rescue on /boot. GRUB starts it when t3os did not confirm itself after two starts.
+#  - Adds a service to t3os that confirms the install as soon as the PC is reachable.
+set -Eeuo pipefail
+trap 'echo "seal: FAILED at line $LINENO" >&2' ERR
+disk=${1:?} files=${2:?} firmware=${3:?} real=${4:?}
+[ "$(findmnt -no FSTYPE /)" = rootfs ] || [ -e /run/rescue/log ] || { echo "seal: only in the rescue" >&2; exit 1; }
+
+part() { lsblk -nrpo NAME,FSTYPE "$disk" | awk -v t="$1" '$2 == t { print $1; exit }'; }
+if [ "$firmware" = bios ] && [ "$(blkid -p -s PTTYPE -o value "$disk")" = gpt ]; then
+  boot=$(part ext4) pv=$(part LVM2_member)
+  vgchange -an >/dev/null
+  geometry() { cat "/sys/class/block/${1##*/}/start" "/sys/class/block/${1##*/}/size" | paste -sd' '; }
+  read -r boot_start boot_size <<<"$(geometry "$boot")"
+  read -r pv_start pv_size <<<"$(geometry "$pv")"
+  sgdisk --zap-all "$disk" >/dev/null
+  sfdisk --quiet --wipe never "$disk" <<PARTS
+label: dos
+unit: sectors
+start=$boot_start, size=$boot_size, type=83, bootable
+start=$pv_start, size=$pv_size, type=8e
+PARTS
+  blockdev --rereadpt "$disk"
+  udevadm settle
+fi
+vgchange -ay ubuntu-vg >/dev/null
+udevadm settle
+root=/run/new
+mkdir -p $root
+mount /dev/ubuntu-vg/ubuntu-lv $root
+mount "$(part ext4)" $root/boot
+[ "$firmware" = bios ] || mount "$(part vfat)" $root/boot/efi
+for d in dev proc sys run; do mount --rbind "/$d" "$root/$d"; mount --make-rslave "$root/$d"; done
+
+install -d -m 700 $root/boot/t3os-rescue
+install -m 600 "$files/vmlinuz" "$files/rescue.img" $root/boot/t3os-rescue/
+cat >$root/boot/grub/custom.cfg <<'GRUB'
+menuentry 't3os remote rescue' --id t3os-rescue {
+  search --no-floppy --set=root --file /t3os-rescue/vmlinuz
+  linux /t3os-rescue/vmlinuz panic=30 oops=panic softlockup_panic=1 nmi_watchdog=panic rescue.deadman=0 rescue.adopt=LV=ubuntu-vg/ubuntu-lv
+  initrd /t3os-rescue/rescue.img
+}
+if [ "${t3os_confirmed}" != "1" ]; then
+  if [ "${t3os_tries}" = "2" ]; then
+    set t3os_tries=1
+    save_env t3os_tries
+  elif [ "${t3os_tries}" = "1" ]; then
+    set t3os_tries=0
+    save_env t3os_tries
+  else
+    set default=t3os-rescue
+    set timeout=5
+  fi
+fi
+GRUB
+grub-editenv $root/boot/grub/grubenv create
+grub-editenv $root/boot/grub/grubenv set t3os_tries=2 t3os_confirmed=0
+
+cat >$root/usr/local/sbin/t3os-remote-confirm <<'CONFIRM'
+#!/bin/bash
+# Confirms a remote install once this PC is reachable: SSH answers, there is a default route, and Tailscale is
+# up when the old system had a login. If that does not happen in 15 minutes, restart. After two such starts, GRUB takes the rescue.
+reachable() {
+  (exec 3<>/dev/tcp/127.0.0.1/22 && read -r -t 5 banner <&3 && [[ $banner == SSH-* ]]) 2>/dev/null || return 1
+  ip route show default | grep -q . || return 1
+  [[ ! -e /etc/t3os/remote-tailscale ]] ||
+    timeout 10 tailscale status --json 2>/dev/null | grep -q '"BackendState": "Running"'
+}
+while (($(cut -d. -f1 /proc/uptime) < 900)); do
+  if reachable; then
+    grub-editenv /boot/grub/grubenv set t3os_confirmed=1
+    sync
+    echo "reachable: this install is confirmed"
+    systemctl disable t3os-remote-confirm.service
+    exit 0
+  fi
+  sleep 5
+done
+echo "not reachable after 15 minutes: restarting"
+# Never in the middle of a package install: that can break the system for good.
+for _ in {1..180}; do pgrep -x 'dpkg|apt-get' >/dev/null || break; sleep 10; done
+systemctl reboot
+CONFIRM
+chmod 755 $root/usr/local/sbin/t3os-remote-confirm
+cat >$root/etc/systemd/system/t3os-remote-confirm.service <<'UNIT'
+[Unit]
+Description=Confirm a remote t3os install, or go back to the rescue
+After=ssh.service tailscaled.service
+
+[Service]
+ExecStart=/usr/local/sbin/t3os-remote-confirm
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+chroot $root systemctl enable t3os-remote-confirm.service
+# Consoles of the VM do not belong on the PC.
+sed -i -E 's/ *console=(tty|ttyS)[0-9]+(,[0-9a-z]+)?//g' $root/etc/default/grub $root/etc/default/grub.d/*.cfg 2>/dev/null || true
+# Updates of GRUB install it on this disk again. The installer notes a name that the real PC may not have.
+if [ "$firmware" = bios ]; then
+  echo "grub-pc grub-pc/install_devices multiselect $real" | chroot $root debconf-set-selections
+  chroot $root grub-install --target=i386-pc "$disk"
+else
+  esp=$(part vfat)
+  echo "grub-efi-amd64 grub-efi/install_devices multiselect $real-part$(cat "/sys/class/block/${esp##*/}/partition")" |
+    chroot $root debconf-set-selections
+fi
+chroot $root update-grub
+grep -q custom.cfg $root/boot/grub/grub.cfg
+echo "== default kernel flags"; grep -m1 'vmlinuz' $root/boot/grub/grub.cfg
+echo "== machine id: $(wc -c <$root/etc/machine-id) bytes"
+grep -vE '^#|^$' $root/etc/fstab
+ls $root/etc/lvm/devices 2>/dev/null || true
+debconf=$(chroot $root debconf-show grub-pc grub-efi-amd64 2>/dev/null | grep install_devices: || true); echo "$debconf"
+umount -R $root
+vgchange -an ubuntu-vg >/dev/null
+sync
+blockdev --flushbufs "$disk"
+sfdisk -l "$disk"
+echo "seal: OK"

@@ -1,0 +1,94 @@
+#!/bin/bash
+# PID 1 of the rescue. Kernel flags:
+#   rescue.adopt=UUID=<fs uuid> | LV=<vg>/<lv>   root file system (read only) to take the host name, the
+#                                                SSH host key and the Tailscale state from, into RAM
+#   rescue.deadman=<seconds>                     restart if nobody ran `rescue-hold` by then (default 900, 0: never).
+#                                                With a one-shot GRUB entry, that starts the old system again.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root TERM=linux LANG=C.UTF-8
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs -o mode=755 devtmpfs /dev 2>/dev/null
+mkdir -p /dev/pts /dev/shm
+mount -t devpts -o gid=5,mode=620,ptmxmode=666 devpts /dev/pts
+mount -t tmpfs -o mode=755 tmpfs /run
+mount -t tmpfs -o mode=1777,size=85% tmpfs /tmp
+[ ! -d /sys/firmware/efi/efivars ] || mount -t efivarfs efivarfs /sys/firmware/efi/efivars
+exec </dev/null >/dev/console 2>&1
+mkdir -p /run/rescue/adopted /run/sshd /run/lock /var/lib/dhcpcd /run/tailscale
+chmod 700 /run/rescue/adopted
+
+log() { echo "rescue: [$(cut -d. -f1 /proc/uptime)s] $*"; echo "[$(cut -d. -f1 /proc/uptime)s] $*" >>/run/rescue/log; }
+flag() { local w; for w in $(</proc/cmdline); do case $w in "$1="*) echo "${w#*=}"; return ;; esac; done; }
+supervise() { while :; do "$@"; log "$1 ended with $?, starting it again"; sleep 3; done; }
+
+# First, so that nothing below can prevent it. A lockup that the kernel notices becomes a restart too.
+deadman=$(flag rescue.deadman)
+deadman=${deadman:-900}
+if [ "$deadman" != 0 ]; then
+  (sleep "$deadman"; [ -e /run/rescue/hold ] || { log "nobody came in $deadman s: restarting"; rescue-reboot; }) &
+fi
+for s in panic=30 panic_on_oops=1 softlockup_panic=1 hardlockup_panic=1; do
+  echo "${s#*=}" >"/proc/sys/kernel/${s%=*}" 2>/dev/null
+done
+
+log "kernel $(uname -r), dead-man timer $deadman s"
+/usr/lib/systemd/systemd-udevd --daemon
+udevadm trigger --type=subsystems --action=add
+udevadm trigger --type=devices --action=add
+udevadm settle -t 30
+
+adopt() {
+  local src=$1 dev type opts=ro f
+  case $src in
+    UUID=*) dev=$(blkid -U "${src#UUID=}") ;;
+    LV=*) vgchange -ay "$(cut -d/ -f1 <<<"${src#LV=}")" >/dev/null 2>&1; udevadm settle -t 10; dev=/dev/${src#LV=} ;;
+  esac
+  [ -b "$dev" ] || { log "adopt: no device for $src"; return 1; }
+  type=$(blkid -s TYPE -o value "$dev")
+  # Never replay a journal: this must not write anything to the disk.
+  case $type in ext*) opts=ro,noload ;; xfs) opts=ro,norecovery ;; esac
+  mkdir -p /run/rescue/old
+  mount -t "$type" -o "$opts" "$dev" /run/rescue/old || { log "adopt: cannot mount $dev"; return 1; }
+  cp /run/rescue/old/etc/hostname /run/rescue/adopted/hostname
+  for f in /run/rescue/old/etc/ssh/ssh_host_ed25519_key{,.pub} /run/rescue/old/var/lib/tailscale/tailscaled.state; do
+    [ ! -s "$f" ] || cp "$f" /run/rescue/adopted/
+  done
+  umount /run/rescue/old
+  log "adopted from $dev: $(ls /run/rescue/adopted | tr '\n' ' ')"
+}
+for _ in 1 2 3; do
+  src=$(flag rescue.adopt)
+  [ -n "$src" ] || break
+  if adopt "$src"; then break; fi
+  sleep 3
+done
+
+hostname "$(cat /run/rescue/adopted/hostname 2>/dev/null || echo rescue)"
+printf '127.0.0.1 localhost %s\n::1 localhost\n' "$(hostname)" >/etc/hosts
+ip link set lo up
+dhcpcd --quiet --background --nohook hostname >/run/rescue/dhcpcd.log 2>&1
+
+if [ -s /run/rescue/adopted/ssh_host_ed25519_key ]; then
+  install -m 600 /run/rescue/adopted/ssh_host_ed25519_key /etc/ssh/ssh_host_ed25519_key
+else
+  log "no SSH host key adopted, making a new one"
+  ssh-keygen -q -t ed25519 -N '' -f /etc/ssh/ssh_host_ed25519_key
+fi
+printf '%s\n' 'HostKey /etc/ssh/ssh_host_ed25519_key' 'PermitRootLogin prohibit-password' 'PasswordAuthentication no' \
+  'KbdInteractiveAuthentication no' 'UsePAM no' 'ClientAliveInterval 15' 'Subsystem sftp internal-sftp' >/etc/ssh/sshd_rescue
+supervise /usr/sbin/sshd -D -f /etc/ssh/sshd_rescue -E /run/rescue/sshd.log &
+
+# On a copy of the state, so the original can go to the new system unchanged.
+if [ -s /run/rescue/adopted/tailscaled.state ]; then
+  install -D -m 600 /run/rescue/adopted/tailscaled.state /run/rescue/tailscale/tailscaled.state
+  supervise tailscaled --state=/run/rescue/tailscale/tailscaled.state --statedir=/run/rescue/tailscale \
+    --tun=userspace-networking --no-logs-no-support >/run/rescue/tailscaled.log 2>&1 &
+fi
+
+for _ in $(seq 60); do
+  addr=$(ip -4 -o addr show scope global | awk '{ print $2 "=" $4 }' | tr '\n' ' ')
+  [ -z "$addr" ] || break
+  sleep 1
+done
+log "ready: ${addr:-NO ADDRESS}. ssh root@<address>, then run: rescue-hold"
+while :; do wait -n; sleep 1; done

@@ -1,0 +1,7 @@
+#!/bin/sh
+# A clean restart. The kernel flushes the disk caches. SysRq is the way out when that hangs.
+sync
+(sleep 40; echo b >/proc/sysrq-trigger) &
+umount -a -r -t ext4,xfs,btrfs,vfat 2>/dev/null
+vgchange -an >/dev/null 2>&1
+exec busybox reboot -f

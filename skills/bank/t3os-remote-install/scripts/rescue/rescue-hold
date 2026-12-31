@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stops the dead-man timer: from now on the rescue stays until you restart it.
+mkdir -p /run/rescue && touch /run/rescue/hold && echo "held: $(hostname), kernel $(uname -r), up $(cut -d. -f1 /proc/uptime) s"

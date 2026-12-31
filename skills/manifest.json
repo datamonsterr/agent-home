@@ -1472,6 +1472,14 @@
       "license": "MIT"
     },
     {
+      "name": "t3os-remote-install",
+      "sets": [
+        "devops"
+      ],
+      "path": "skills/bank/t3os-remote-install",
+      "license": "owner-authored"
+    },
+    {
       "name": "tdd",
       "sets": [
         "testing"

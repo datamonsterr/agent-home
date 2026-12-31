@@ -30,6 +30,10 @@ jobs:
             skills/bank/mvp-techstack/templates/commitlint.sh \
             skills/bank/no-slop/scripts/inventory-docs.sh \
             .githooks/pre-commit
+          shellcheck -x -P SCRIPTDIR -S warning \
+            skills/bank/t3os-remote-install/scripts/*.sh \
+            skills/bank/t3os-remote-install/scripts/rescue/init \
+            skills/bank/t3os-remote-install/scripts/rescue/rescue-*
 
   consistency:
     name: Manifest & Skill Bank Consistency

@@ -323,7 +323,10 @@ main() {
     shift
   done
   case "$PROFILE" in
-    headless) DOTFILES_BRANCH=headless DOTFILES_NAME=dotfiles ;;
+    headless)
+      DOTFILES_BRANCH=headless DOTFILES_NAME=dotfiles
+      # t3os owns part of the system setup, so it has its own branch.
+      [ ! -e "${BOOTSTRAP_T3OS_SETTINGS:-/etc/t3os/settings}" ] || DOTFILES_BRANCH=t3os-headless ;;
     # The laptop README and its live config links use this folder.
     laptop) DOTFILES_BRANCH=main DOTFILES_NAME=dotfiles-debian ;;
     *) die "profile must be headless or laptop" ;;
@@ -343,8 +346,8 @@ main() {
   if [ -n "$AGENT_HOME" ]; then
     if [ "$PROFILE" = headless ]; then
       # shellcheck disable=SC2016
-      printf -v dotfiles_retry 'sudo env AGENT_USER=%q DOTFILES_DIR=%q DOTFILES_BRANCH=headless NON_INTERACTIVE=1 ENABLE_WARP_PROXY=%q bash -c %q' \
-        "$AGENT_USER" "$AGENT_HOME/$DOTFILES_NAME" "$ENABLE_WARP_PROXY" 'cd -- "$DOTFILES_DIR" && exec bash ./install.sh'
+      printf -v dotfiles_retry 'sudo env AGENT_USER=%q DOTFILES_DIR=%q DOTFILES_BRANCH=%q NON_INTERACTIVE=1 ENABLE_WARP_PROXY=%q bash -c %q' \
+        "$AGENT_USER" "$AGENT_HOME/$DOTFILES_NAME" "$DOTFILES_BRANCH" "$ENABLE_WARP_PROXY" 'cd -- "$DOTFILES_DIR" && exec bash ./install.sh'
     else
       printf -v dotfiles_retry 'sudo -Hu %q env -C %q bash ./install.sh </dev/tty' "$AGENT_USER" "$AGENT_HOME/$DOTFILES_NAME"
     fi
